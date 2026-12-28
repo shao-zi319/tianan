@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | [tianan-harmonyos](tianan-harmonyos/) | 已提供源码 · 1.0.4 | ArkTS、ArkUI，手机和平板共用一个 entry 模块 |
 | [tianan-server](tianan-server/) | 已提供源码 | Python 3.11、SQLite、Pillow，包含移动 API 和本机网页后台 |
-| [tianan-android](tianan-android/) | 预留 | Android 客户端尚未上传到此仓库 |
+| [tianan-android](tianan-android/) | 已提供源码 · 1.0.3 | Java 和 WebView，支持手机、平板和离线练习 |
 | [tianan-ios](tianan-ios/) | 预留 | iOS 客户端尚未上传到此仓库 |
 
 ## 可以怎样使用
@@ -59,6 +59,17 @@ hdc rport tcp:18767 tcp:18767
 
 运行应用，注册测试账号并选择对应学校及专业。如果启用了等待授权，先由管理员分配可见范围和练习权限。下载试卷并交卷，再断网重开缓存试卷，确认离线练习可用。结束后用 `hdc rport rm tcp:18767 tcp:18767` 解除转发，在服务终端按 Ctrl+C 停止进程。
 
+### 4. 连接 Android 客户端
+
+进入 [Android 工程](tianan-android/README.md)，在 Windows 上使用 PowerShell 7、JDK、Node.js 24 和 Android SDK 构建。最低系统版本为 Android 8.0（API 26），目标 API 35。安卓端使用 HTTPS，需先为移动接口配置设备可访问的 HTTPS 网关。
+
+```powershell
+cd tianan-android
+./build.ps1 -ApiOrigin $env:TIANAN_API_ORIGIN
+```
+
+请事先设置环境变量，填写不含路径的 HTTPS 地址。默认输出未签名 APK，安装前需自行签名。专用 CA、公钥固定和安装步骤见 [安卓端构建说明](tianan-android/README.md#配置服务端)。平板手写和个人题库导入的操作说明适用于鸿蒙端，两个客户端的功能随版本有所不同。
+
 ## 数据流与隐私
 
 | 数据 | 存储或传输方式 |
@@ -66,7 +77,7 @@ hdc rport tcp:18767 tcp:18767
 | 账号、授权、学校题库、题图、讨论 | 由服务端 SQLite 保存。客户端联网校验权限并缓存可练习的试卷 |
 | 成绩、错题、收藏、个人试卷 | 保存在设备应用目录，按账号与专业隔离。卸载或清除数据前先导出重要个人试卷 |
 | 最近练习 | 学校试卷同步试卷标识、版本及开始时间，供管理员查看最近练习。该记录不含答案和成绩 |
-| AI 请求 | 启用相应功能后，所选题目、作答或附件会发送给配置的模型服务商。请先遮盖个人信息并了解费用。密钥由鸿蒙安全存储保管 |
+| AI 请求 | 启用相应功能后，所选题目、作答或附件会发送给配置的模型服务商。请先遮盖个人信息并了解费用。鸿蒙端使用安全存储，安卓端使用 Android Keystore 保护凭据 |
 
 离线时使用最近同步的权限。服务端撤销权限后，离线设备可能仍能打开已有缓存，直到下次同步。
 
@@ -79,8 +90,9 @@ node --test tianan-harmonyos/tests/personal-paper.test.mjs
 python -B -X utf8 -m unittest discover -s tianan-server/tests -p "test_*.py"
 ```
 
-鸿蒙端默认不带签名。Debug 使用回环地址，Release 需要显式配置 HTTPS。请在独立构建副本中配置网关和签名。移动端对外服务需配置 HTTPS 反向代理，本机管理网页仅供本机使用。不要提交私钥、签名材料、访问令牌、真实题库、数据库或生产配置。
+两端源码均不含开发者签名。鸿蒙 Debug 可使用回环 HTTP，鸿蒙 Release 和 Android 需要显式配置 HTTPS。请在独立构建副本中配置网关和签名。移动端对外服务需配置 HTTPS 反向代理，本机管理网页仅供本机使用。不要提交私钥、签名材料、访问令牌、真实题库、数据库或生产配置。
 
+- [安卓端使用、签名与测试](tianan-android/README.md)
 - [鸿蒙端使用与构建](tianan-harmonyos/README.md) · [题目解析示例](tianan-harmonyos/题目解析示例.md)
 - [服务端安装与升级](tianan-server/README.md) · [账号角色与接口](tianan-server/ip-gateway/账号与权限.md)
 - [课程与试卷编码](tianan-server/ip-gateway/五级题库编码规范.md) · [题干图片](tianan-server/ip-gateway/题干图片使用与升级.md)
