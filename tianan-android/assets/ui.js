@@ -12,6 +12,7 @@ function ask(title,note,accept,{danger=false,cancel='取消',count='',first=-1,i
   $('promptCount').textContent=count
   $('firstEmpty').hidden=first<0
   $('decline').textContent=cancel
+  $('accept').disabled=false
   $('accept').textContent=accept
   $('accept').className=danger?'danger':'primary'
   promptBox.querySelector('.emblem').innerHTML=danger?'!':pic(icon)
@@ -19,6 +20,7 @@ function ask(title,note,accept,{danger=false,cancel='取消',count='',first=-1,i
   return new Promise(resolve=>{
     closePrompt=(yes=false,skip=false)=>{
       closePrompt=null
+      $('accept').disabled=false
       promptBox.close()
       document.body.classList.remove('asking')
       if(previous?.isConnected)previous.focus({preventScroll:true})
@@ -112,44 +114,54 @@ function quizProgress(){
   return '<div id="progress" tabindex="0" role="slider" aria-label="长按并拖动切换题目" aria-valuemin="1" aria-valuemax="'+n+'" aria-valuenow="'+(s.index+1)+'"><div>'+bar+'</div><output></output></div>'
 }
 function attachProgress(){
-  const el=$('progress'),label=el.querySelector('output')
-  let hold,start,target
-  const move=e=>{
-    const rect=el.getBoundingClientRect()
-    const x=Math.max(0,Math.min(rect.width,e.clientX-rect.left))
-    if(target==null)target=session.index
-    else if(Math.abs(e.clientX-start.clientX)>=3||target!==session.index)
-      target=progressIndex(x,rect.width,session.answers.length)
-    label.textContent=(target+1)+' / '+session.answers.length
-    label.style.left=Math.max(46,Math.min(rect.width-46,x))+'px'
+  const bar=$('progress')
+  bar.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0||busy||writing)return
+    e.preventDefault()
+    const start=e.clientX,base=session,id=e.pointerId
+    // The progress element is replaced when the pager changes question.
+    // Keep the gesture on the stable app root until the pen or finger lifts.
+    app.setPointerCapture(id)
+    let dragging=false,moved=false
+    const display=(clientX,commit)=>{
+      if(current!==quiz||session!==base||busy||writing)return cancel()
+      const bounds=$('progress').getBoundingClientRect()
+      const x=Math.max(0,Math.min(bounds.width,clientX-bounds.left))
+      if(commit&&(moved||Math.abs(clientX-start)>=3)){
+        moved=true
+        const dest=progressIndex(x,bounds.width,base.answers.length)
+        if(dest>=0&&dest!==base.index)jump(dest,true)
+      }
+      const el=$('progress'),label=el.querySelector('output')
+      label.textContent=(base.index+1)+' / '+base.answers.length
+      label.style.left=Math.max(46,Math.min(bounds.width-46,x))+'px'
+      el.classList.add('scrubbing')
+    }
+    const hold=setTimeout(()=>{dragging=true;display(start,false)},350)
+    function move(ev){
+      if(ev.pointerId!==id)return
+      if(dragging)display(ev.clientX,true)
+      else if(Math.hypot(ev.clientX-start,ev.clientY-e.clientY)>10)cancel()
+    }
+    function cancel(ev){
+      if(ev&&ev.pointerId!==id)return
+      clearTimeout(hold)
+      app.removeEventListener('pointermove',move)
+      for(const type of ['pointerup','pointercancel','lostpointercapture'])app.removeEventListener(type,cancel)
+      if(app.hasPointerCapture(id))app.releasePointerCapture(id)
+      if(ev?.type==='pointerup'&&dragging&&current===quiz&&session===base)display(ev.clientX,true)
+      $('progress')?.classList.remove('scrubbing')
+      if(current===quiz&&session===base)$('discussion')?.loadThread?.()
+    }
+    app.addEventListener('pointermove',move)
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])app.addEventListener(type,cancel)
   }
-  const cancel=()=>{
-    clearTimeout(hold);start=null;target=null;el.classList.remove('scrubbing')
-  }
-  el.onpointerdown=e=>{
-    if(!e.isPrimary||e.button!==0||busy)return
-    el.setPointerCapture(e.pointerId)
-    start=e
-    hold=setTimeout(()=>{move(e);el.classList.add('scrubbing')},350)
-  }
-  el.onpointermove=e=>{
-    if(!start||start.pointerId!==e.pointerId)return
-    if(target!=null)move(e)
-    else if(Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)>10)cancel()
-  }
-  el.onpointerup=e=>{
-    if(!start||start.pointerId!==e.pointerId)return
-    if(target!=null)move(e)
-    const dest=target
-    cancel()
-    if(dest!=null&&!busy)jump(dest)
-  }
-  el.onpointercancel=el.onlostpointercapture=cancel
-  el.oncontextmenu=e=>e.preventDefault()
-  el.onkeydown=e=>{
-    if(busy||!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return
+  bar.oncontextmenu=e=>e.preventDefault()
+  bar.onkeydown=e=>{
+    if(busy||writing||!['ArrowRight','ArrowLeft','Home','End'].includes(e.key))return
     e.preventDefault()
     jump(e.key==='Home'?0:e.key==='End'?session.answers.length-1:session.index+(e.key==='ArrowRight'?1:-1))
+    $('progress').focus({preventScroll:true})
   }
 }
 function setCard(open){
@@ -157,15 +169,33 @@ function setCard(open){
   const panel=app.querySelector('aside')
   panel.classList.toggle('collapsed',!open)
   $('shade').hidden=!open
-  $('cardToggle').setAttribute('aria-expanded',String(open))
+  const toggle=tablet()?$('portraitToggle'):$('cardToggle')
+  $('portraitToggle').textContent=open?'收起答题卡 ↑':'展开答题卡 ↓'
+  toggle.setAttribute('aria-expanded',String(open))
   if(open){
     panel.querySelector('.current')?.scrollIntoView({block:'nearest'})
     panel.querySelector('.current')?.focus({preventScroll:true})
-  }else $('cardToggle').focus({preventScroll:true})
+  }else toggle.focus({preventScroll:true})
 }
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&!closePrompt&&card&&current===quiz){e.preventDefault();setCard(false)}
+  if(e.key==='Escape'&&!closePrompt&&typeof current==='function'&&current===quiz&&!document.querySelector('.pictureViewer[open]')){
+    if(writing||card||$('modeMenu')&&!$('modeMenu').hidden){e.preventDefault();back()}
+  }
 })
 window.addEventListener('scroll',()=>{
-  app.querySelector('header')?.classList.toggle('raised',scrollY>12)
+  document.querySelector('#app header')?.classList.toggle('raised',scrollY>12)
 },{passive:true})
+// Switching to a wide layout moves scrolling from the document to the
+// question column. Do not carry a phone's document scroll into this viewport.
+matchMedia('(min-width:840px) and (min-height:400px)').addListener(event=>{
+  if(typeof current!=='function')return
+  if(current===result&&event.matches){result();return}
+  if(current!==quiz)return
+  if(!writing){
+    if(card)setCard(false)
+    parentPage=session.record&&!event.matches?result:leave
+    if(!event.matches&&session.record){result();return}
+    if(session.record&&!$('written'))quiz()
+  }
+  if(event.matches)window.scrollTo(0,0)
+})

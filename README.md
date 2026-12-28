@@ -10,14 +10,14 @@
 | --- | --- | --- |
 | [tianan-harmonyos](tianan-harmonyos/) | 已提供源码 · 1.0.4 | ArkTS、ArkUI，手机和平板共用一个 entry 模块 |
 | [tianan-server](tianan-server/) | 已提供源码 | Python 3.11、SQLite、Pillow，包含移动 API 和本机网页后台 |
-| [tianan-android](tianan-android/) | 已提供源码 · 1.0.3 | Java 和 WebView，支持手机、平板和离线练习 |
+| [tianan-android](tianan-android/) | 已提供源码 · 1.0.4 | Java 和 WebView，支持手机、平板、个人题库 AI 导入和手写笔 |
 | [tianan-ios](tianan-ios/) | 已提供源码 · 1.1.0 | Swift、UIKit 和 WKWebView，支持 iPhone、iPad、个人题库 AI 导入和 Apple Pencil |
 
 ## 可以怎样使用
 
 - **学生练习**　按课程选卷，切换刷题、背题和即时判题。支持单选、多选、判断、填空和简答。交卷后查看得分和解析，按科目重新练习错题或收藏题。
-- **平板手写**　鸿蒙端和 iPad 可在简答题卡片或全屏画布中作答，使用画笔和橡皮。部分笔身交互取决于设备及系统支持。
-- **个人题库**　鸿蒙端和 iOS 端可直接导入 [标准 Markdown 样卷](tianan-harmonyos/标准题库示例.md)，也可配置模型后将照片、文档和粘贴文本整理成试卷。个人试卷与学校目录分开管理。
+- **平板手写**　鸿蒙端、Android 端和 iPad 均支持在简答题卡片或全屏画布上书写。鸿蒙端和 Android 端还支持作图、套索、多页答题纸及手写图片判分。笔身交互取决于设备及系统支持。
+- **个人题库**　三个客户端均可直接导入 [标准 Markdown 样卷](tianan-harmonyos/标准题库示例.md)，也可配置模型后将照片、文档和粘贴文本整理成试卷。个人试卷与学校目录分开管理。
 - **讨论与讲解**　有练习权限的用户可联网评论、回复和点赞。配置模型后可请求客观题讲解或简答题审查。生成的答案和解析需自行核对。
 - **题库维护**　按角色管理账号和课程授权，批量导入题库、编辑题干图片、更新试卷版本。可见范围和练习权限分别设置，课程可关联多个专业。
 
@@ -68,7 +68,9 @@ cd tianan-android
 ./build.ps1 -ApiOrigin $env:TIANAN_API_ORIGIN
 ```
 
-请事先设置环境变量，填写不含路径的 HTTPS 地址。默认输出未签名 APK，安装前需自行签名。专用 CA、公钥固定和安装步骤见 [安卓端构建说明](tianan-android/README.md#配置服务端)。个人题库导入及全屏手写说明适用于鸿蒙端和 iOS 端。
+请事先设置环境变量，填写不含路径的 HTTPS 地址。默认输出未签名 APK，安装前需自行签名。专用 CA、公钥固定和安装步骤见 [安卓端构建说明](tianan-android/README.md#配置服务端)。
+
+Android 和鸿蒙端共用题库解析、评分与笔迹算法。从「我的 → 设置 → 题库上传」进入[个人题库](tianan-android/README.md#个人题库)，在简答题点「手写作答」使用[手写工具和轮盘](tianan-android/README.md#手写作答)。Android 通过系统文件选择器读写资料，支持设备上报的笔侧键，也可直接点工具栏。
 
 ### 5. 连接 iPhone 和 iPad
 
@@ -93,6 +95,8 @@ cd tianan-android
 node --test tianan-harmonyos/tests/personal-paper.test.mjs
 python -B -X utf8 -m unittest discover -s tianan-server/tests -p "test_*.py"
 ```
+
+Android 另有[本机浏览器回归测试](tianan-android/README.md#本机测试与跨端同步)，使用虚构账号和模拟接口，覆盖手机、平板、个人题库、手写和管理流程。
 
 三端源码均不含开发者签名。鸿蒙 Debug 可使用回环 HTTP，鸿蒙 Release、Android 和 iOS 需要显式配置 HTTPS。请在独立构建副本中配置网关和签名。移动端对外服务需配置 HTTPS 反向代理，本机管理网页仅供本机使用。不要提交私钥、签名材料、访问令牌、真实题库、数据库或生产配置。
 

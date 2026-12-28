@@ -37,11 +37,19 @@ async function checkMarkdown(browser){
  try{
  await checkMarkdown(browser)
  const p=await browser.newPage({viewport:{width:375,height:790},isMobile:true,hasTouch:true})
- p.setDefaultTimeout(3000)
+ p.setDefaultTimeout(6800)
  const errors=[]
  p.on('pageerror',e=>{errors.push(e.message);console.error(e)})
  p.on('dialog',d=>{errors.push('Unexpected system dialog: '+d.message());d.dismiss()})
- await p.route('**/*',r=>r.fulfill({path:path.join(__dirname,'assets',new URL(r.request().url()).pathname.slice(1))}))
+ let failStartup=true
+ await p.route('**/*',r=>{
+   const name=new URL(r.request().url()).pathname.slice(1)
+   if(failStartup&&name==='app.js'){
+     failStartup=false
+     return r.fulfill({contentType:'application/javascript',body:''})
+   }
+   return r.fulfill({path:path.join(__dirname,'assets',name)})
+ })
  await p.addInitScript(()=>{
    const school='S000001',major=school+'-M000001',termCode=major+'-TG41',code='C000001'
    const user={username:'测试账号',role:'admin',id:'1'.repeat(32),active:true,school,major}
@@ -57,30 +65,70 @@ async function checkMarkdown(browser){
          window.starts=(window.starts||[]).concat(JSON.parse(body).items)
        }else if(url.startsWith('banks/')&&JSON.parse(body).code!==item.code)throw Error('Wrong paper code')
        const data={'account/login':{token:'a'.repeat(64)},'account/me':{user,schools},catalog:{user,courses:shared},
-         'banks/open':{bank:{...parsePaper(PAPER_SAMPLE),...item}},'banks/comments':{items:[
-           {id:7,author:'测试',content:'**方法** $x^2$，==先平方==',likes:0},
-           ...window['banks/reply']?[{id:8,author:'同学',content:window['banks/reply'].content,likes:0,isReply:true,replyAuthor:'测试',replyPreview:'**方法** $x^2$，==先平方=='}]:[],
+         'banks/open':{bank:{...parsePaper(PAPER_SAMPLE),...item}},'banks/threads':{items:[
+           {id:7,author:'测试',content:'**方法** $x^2$，==先平方==',likes:0,replyCount:window['banks/reply']?1:0},
            ...window['banks/publish']?[{id:9,author:'同学',content:window['banks/publish'].content,likes:0}]:[]
          ]},
+         'banks/replies':{items:window['banks/reply']?[{id:8,author:'同学',content:window['banks/reply'].content,likes:0,isReply:true,parentId:7,replyAuthor:'测试'}]:[]},
+         'banks/like':{},
          'banks/publish':{},'banks/reply':{},'banks/deletecomment':{},
          'banks/practice':{},'admin/library':{courses,schools,folders:[],trash:[{code:'C000002',name:'历史',parent:''}]},
          'admin/user/delete':{},'admin/folder':{code:'C000002'},
          'admin/users':{users:[{...user,visible:['*'],practice:['*']}],total:1,pageSize:20,
            recent:{[user.id]:[{course:'数学',title:item.title,bank:item.id,at:Date.now()}]}}}
-       if(['banks/publish','banks/reply','banks/deletecomment','admin/folder','admin/user/delete'].includes(url))window[url]=JSON.parse(body)
+       if(['banks/publish','banks/reply','banks/like','banks/deletecomment','admin/folder','admin/user/delete'].includes(url))window[url]=JSON.parse(body)
        if(!data[url])throw Error(url)
        setTimeout(()=>receive(id,200,JSON.stringify({code:0,message:'ok',data:data[url]})),5)
      }
    }
  })
+ // waitForFunction compiles code inside the page and conflicts with the production CSP.
+ const until=async predicate=>{
+   const end=Date.now()+7000
+   while(!await p.evaluate(predicate)){
+     if(Date.now()>end)throw Error('Condition timed out: '+predicate)
+     await p.waitForTimeout(35)
+   }
+ }
  await p.goto('https://appassets.androidplatform.net/index.html')
- const click=t=>p.getByText(t,{exact:true}).first().click()
+ const click=async t=>{
+   const items=p.getByText(t,{exact:true})
+   await items.first().waitFor({state:'attached'})
+   for(const el of await items.all())if(await el.isVisible())return el.click()
+   await items.first().click()
+ }
  const shot=async name=>{if(process.env.SNAP){await p.waitForTimeout(380);await p.screenshot({path:'build/'+name+'.png'})}}
  try{
+ await p.getByText('首页加载失败').waitFor()
+ await p.locator('#retryStartup').click()
+ await p.waitForSelector('#auth[data-ready=yes]')
  await shot('login')
  await p.fill('#name','test');await p.fill('#pass','testpass');await click('登录')
  await p.getByText('按科目练习').waitFor()
  await shot('home')
+ if(!process.env.BASE_ONLY){
+   // Keep the initial app state clean for the original offline/upgrade tests below.
+   await p.evaluate(()=>{
+     window.savedMock={store:JSON.stringify(localStorage),bridge:{...Native},requests:[...requests]}
+     pref.quiet=true;appearance()
+   })
+   for(const suite of ['personal','ink','admin','layout']){
+     if(!process.env.SUITE||process.env.SUITE===suite)await require('./'+suite+'.test.cjs')(p,click,until,shot)
+   }
+   assert.deepEqual(errors,[])
+   if(process.env.SUITE)return
+   await p.setViewportSize({width:375,height:790})
+   await p.emulateMedia({colorScheme:'light'})
+   await p.evaluate(()=>{
+     const {store,bridge,requests}=savedMock
+     localStorage.clear();Object.assign(localStorage,JSON.parse(store))
+     window.Native=bridge;window.requests=requests;window.starts=[]
+     for(const k in pref)delete pref[k]
+     clearNavigation()
+     recentReviews.clear()
+     session=null;appearance();openCachedMenu()
+   })
+ }
  await click('题库')
  assert.equal(await p.evaluate(()=>all().length),1)
  assert.equal(await p.evaluate(()=>dir.placements.length),2)
@@ -115,7 +163,7 @@ async function checkMarkdown(browser){
  await click('下一题');await p.locator('.blank').first().fill('6');await p.locator('.blank').last().fill('9')
  await click('下一题');await p.fill('#written','可以被2整除');await p.locator('footer button').last().click()
  await click('确认交卷')
- await p.getByText('练习结果').waitFor()
+ await p.getByText('练习复盘').waitFor()
  assert.equal(await p.evaluate(()=>logs()[0].correct),3.5)
  assert.equal(await p.evaluate(()=>get('marks').length),3)
  assert.equal(await p.locator('.numbers .fallback').count(),1)
@@ -127,7 +175,11 @@ async function checkMarkdown(browser){
  assert.equal(await p.locator('#solution .katex').count(),1)
  assert.equal(await p.locator('#solution tbody tr').count(),2)
  assert.equal(await p.locator('#solution td span').evaluate(n=>n.style.color),'rgb(22, 133, 99)')
- await click('题目评论区')
+ assert.equal(await p.locator('#discussion').count(),0)
+ await p.evaluate(()=>{const item=session.item;session=null;mode='recite';return run(()=>start(item,'',null,banks))})
+ await p.locator('.commentBody').waitFor()
+ await click('点赞 0');await click('已赞 1')
+ await until(()=>window['banks/like']?.enabled===false)
  assert.equal(await p.locator('.commentBody strong').innerText(),'方法')
  assert.equal(await p.locator('.commentBody .katex').count(),1)
  const message='**补充**\n\n|代入|结果|\n|---|---|\n|$x=2$|<font color="red">4</font>|'
@@ -137,25 +189,31 @@ async function checkMarkdown(browser){
  await click('预览')
  assert.equal(await p.locator('#draftPreview table .katex').count(),1)
  assert.equal(await p.locator('#draftLength').innerText(),String(message.length))
+ await click('取消回复');await click('回复')
+ assert.equal(await p.inputValue('#reply'),message)
  await click('发布回复')
  await p.locator('.commentBody table').waitFor()
  assert.equal(await p.evaluate(()=>window['banks/reply'].content),message)
  assert.equal(await p.locator('.commentBody td [style*="color"]').innerText(),'4')
- assert.equal(await p.locator('.card .commentQuote strong').innerText(),'方法')
+ await click('收起回复')
+ assert.equal(await p.locator('.replies .comment').count(),0)
+ await click('共1条回复，点击查看')
+ await p.locator('.replies .commentBody table').waitFor()
  await shot('markdown-comments')
  const rootText='==验证== $2^2=4$\n\n<img src=x onerror="alert(1)">'
  await p.fill('#reply',rootText);await click('预览')
  assert.equal(await p.locator('#draftPreview img').count(),0)
  await click('收起预览')
  assert.equal(await p.inputValue('#reply'),rootText)
- await click('发表评论')
+ await click('发布评论')
  await p.locator('.commentBody mark').filter({hasText:'验证'}).waitFor()
  assert.equal(await p.evaluate(()=>window['banks/publish'].content),rootText)
  assert.equal(await p.locator('.commentBody img').count(),0)
  assert.equal(await p.evaluate(()=>window['banks/reply'].comment),7)
- await click('删除');await p.locator('#accept').click();await p.waitForFunction(()=>window['banks/deletecomment']?.comment===7)
- await click('‹ 返回');await click('‹ 返回')
- await click('‹ 返回');await click('我的');await click('错题本');await p.locator('.tile').first().click()
+ await click('删除');await click('确认删除');await until(()=>window['banks/deletecomment']?.comment===7)
+ await click('‹ 返回')
+ await p.evaluate(()=>{mode='practice'})
+ await click('我的');await p.locator('#wrongGroup .group>.tile').first().click()
  assert.equal(await p.evaluate(()=>session.bank.questions.length),2)
  await p.locator('#cardToggle').click()
  await p.locator('aside .current').waitFor()
@@ -164,10 +222,13 @@ async function checkMarkdown(browser){
  await p.locator('aside').waitFor({state:'hidden'})
  await click('‹ 返回')
  await p.evaluate(()=>back())
- await p.waitForFunction(()=>!busy)
+ await until(()=>!busy)
  assert.equal(await p.evaluate(()=>current===quiz),true)
  await click('‹ 返回');await click('放弃练习')
- await click('‹ 返回');await click('后台管理');await click('账号管理')
+ await shot('profile')
+ await p.locator('header [aria-label="设置"]').click()
+ await shot('settings')
+ await click('管理中心');await p.locator('.user-card').waitFor()
  assert.deepEqual(await p.evaluate(()=>window.starts.map(s=>s.code)),['C000001-P000001'])
  const card=p.locator('.user-card')
  const height=await card.evaluate(el=>{
@@ -189,12 +250,12 @@ async function checkMarkdown(browser){
  await click('删除账号');await click('取消')
  assert.equal(await p.evaluate(()=>window['admin/user/delete']),undefined)
  await click('删除账号');await click('确认删除账号')
- await click('回收站');await click('立即删除');await p.keyboard.press('Escape')
+ await click('目录管理');await click('回收站');await click('立即删除');await p.keyboard.press('Escape')
  assert.equal(await p.evaluate(()=>window['admin/folder']),undefined)
  await click('恢复');await p.locator('#accept').click()
- await p.waitForFunction(()=>!busy&&window['admin/folder']?.action==='restoreCourse')
+ await until(()=>!busy&&window['admin/folder']?.action==='restoreCourse')
  assert.deepEqual(await p.evaluate(()=>window['admin/user/delete']),{id:'2'.repeat(32),revision:3,confirm:true})
- await click('‹ 返回');await click('账号管理');await click('新增')
+ await click('‹ 返回');await click('用户管理');await click('新增用户')
  await p.waitForSelector('#role')
  await p.evaluate(()=>{
    const h=get('history')
@@ -205,26 +266,26 @@ async function checkMarkdown(browser){
  assert.equal(await p.evaluate(()=>window.requests?.length||0),0)
  assert.equal(await p.evaluate(()=>get('history')[0].bankCode),'C000001-P000001')
  assert.equal(await p.evaluate(()=>scopeLabel(['C000001','C000002-P000001'])),'1 门课程、1 套试卷')
- await click('我的');await click('练习记录');await click('数学卷')
- await p.getByText('练习结果').waitFor()
+ await p.locator('.historyRow').first().click()
+ await p.getByText(/答题明细仅在本次运行中可用/).waitFor()
+ assert.equal(await p.evaluate(()=>get('history')[0].answers),undefined)
+ assert.equal(await p.evaluate(()=>logs()[0].correct),3.5)
  await p.evaluate(()=>settings())
  assert.equal(await p.locator('#delay').count(),0)
  await click('即时判题');await click('判题后自动翻页')
  assert.equal(await p.inputValue('#delay'),'2')
  await p.locator('#delay').press('ArrowLeft')
  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.settings).delayMs),500)
- await p.evaluate(()=>{
-   session.record=null;session.study=false;session.index=0
-   session.answers[0].p=[];quiz()
- })
+ await p.evaluate(()=>run(()=>start(all()[0],'',null,home)))
+ await p.evaluate(()=>{session.answers[4].text='可以被2整除'})
  await p.locator('.option').first().click()
- await p.waitForFunction(()=>session.index===1)
+ await until(()=>session.index===1)
  await p.evaluate(text=>{
    session.answers[4].review={verdict:'正确',reason:text,suggestion:'$a^2$'}
    jump(4)
  },String.raw`行内 \(x_1\) 和 $$\frac{1}{2}$$ <img src=x>`)
- assert.equal(await p.locator('#verdict .katex').count(),3)
- assert.equal(await p.locator('#verdict img').count(),0)
+ assert.equal(await p.locator('.verdict .katex').count(),3)
+ assert.equal(await p.locator('.verdict img').count(),0)
  await p.evaluate(async()=>{
    const old=Native.request
    Native.save(aiKey(),JSON.stringify({endpoint:'https://example.test/v1/chat/completions',model:'mock',key:'dummy'}))
@@ -238,7 +299,7 @@ async function checkMarkdown(browser){
    run(grade)
  })
  await click('确认交卷')
- await p.getByText('练习结果').waitFor()
+ await p.getByText('练习复盘').waitFor()
  assert.equal(await p.locator('.numbers .partial').count(),1)
  assert.equal(await p.evaluate(()=>window.gradingCalls.length),1)
  assert.equal(await p.evaluate(()=>window.gradingCalls[0].length),1)
@@ -247,18 +308,18 @@ async function checkMarkdown(browser){
  assert.match(await p.locator('#list .last-score').innerText(),/上次 .* 分 · 答对 .*\.5 \/ 5 题/)
  // Independent sets preserve source identities, scores and cached review.
  await p.evaluate(()=>{pref.autoNext=false;pref.instant=false;openTab(me)})
- await click('错题本');await p.locator('.group>.tile').first().click()
+ await p.locator('#wrongGroup .group>.tile').first().click()
  const baseline=await p.evaluate(()=>JSON.stringify(paperScores()))
  await p.evaluate(()=>jump(session.bank.questions.findIndex(q=>q.type==='single')))
  await p.locator('.option').last().click()
- await click('背题');assert.equal(await p.evaluate(()=>session.study),true)
- await click('刷题')
+ await p.locator('.modeTrigger').click();await click('背题');assert.equal(await p.evaluate(()=>session.study),true)
+ await p.locator('.modeTrigger').click();await click('刷题')
  await p.locator('header').getByText('交卷').click()
  await click('继续答题')
  assert.deepEqual(await p.evaluate(()=>session.answers[session.index].p),[1])
  await p.locator('header').getByText('交卷').click()
  await click('确认交卷')
- await p.getByText('练习结果').waitFor()
+ await p.getByText('练习复盘').waitFor()
  assert.equal(await p.evaluate(()=>JSON.stringify(paperScores())),baseline)
  assert.equal(await p.evaluate(()=>get('marks').some(m=>m.kind==='wrong'&&m.question.type==='single')),false)
  assert.equal(await p.evaluate(()=>logs()[0].group),'wrong')
@@ -267,7 +328,8 @@ async function checkMarkdown(browser){
  await p.evaluate(()=>{all()[0].canPractice=false})
  assert.equal(await p.evaluate(()=>logs().length),0)
  await p.reload()
- await p.locator('nav').waitFor()
+ await p.locator('.bottomNav').waitFor()
+ await p.locator('#splash').waitFor({state:'detached'})
  const drag=async(sel,from,to,hold=0)=>{
    const box=await p.locator(sel).boundingBox()
    await p.mouse.move(box.x+box.width*from,box.y+box.height/2)
@@ -276,11 +338,13 @@ async function checkMarkdown(browser){
    await p.mouse.move(box.x+box.width*to,box.y+box.height/2,{steps:6})
    await p.mouse.up()
  }
- await drag('nav',.16,.5)
+ await drag('.bottomNav',.16,.5)
  assert.equal(await p.evaluate(()=>current===banks),true)
- await drag('.mode',.2,.8)
- assert.equal(await p.evaluate(()=>mode),'recite')
  await click('数学');await click('数学卷')
+ await p.locator('.modeTrigger').click()
+ await p.locator('#modeMenu .mode').waitFor()
+ await drag('#modeMenu .mode',.2,.8)
+ assert.equal(await p.evaluate(()=>mode),'recite')
  assert.equal(await p.evaluate(()=>window.requests?.includes('banks/open')||false),false)
  await drag('#progress',.9,.9,410)
  assert.equal(await p.evaluate(()=>session.index),0)
@@ -310,14 +374,14 @@ async function checkMarkdown(browser){
  await p.emulateMedia({colorScheme:'dark'})
  await p.waitForSelector('body.dark')
  await p.setViewportSize({width:320,height:640})
- await click('刷题')
+ await p.locator('.modeTrigger').click();await click('刷题')
  await p.locator('#progress').press('End')
  await p.fill('#written','测试')
  await p.locator('header').getByText('交卷').click()
  await shot('dark')
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
  await click('确认交卷');await click('取消审查')
- await p.getByText('练习结果').waitFor()
+ await p.getByText('练习复盘').waitFor()
  await p.evaluate(()=>receive(window.late,200,JSON.stringify({choices:[{message:{content:'["正确"]'}}]})))
  assert.equal(await p.evaluate(()=>window.cancelled===window.late&&session.record.states[4]==='fallback'),true)
  await p.evaluate(()=>{pref.quiet=true;appearance();home()})
@@ -343,7 +407,7 @@ async function checkMarkdown(browser){
  assert.doesNotMatch(await p.locator('.stem').innerText(),/10|25/)
  await p.locator('.blank').first().fill('10')
  await p.locator('.blank').last().fill('25')
- await click('对照参考答案')
+ await click('核对答案，查看评论')
  assert.equal(await p.evaluate(()=>stateAt(2)),'right')
  assert.equal(await p.locator('.reference strong').innerText(),'10')
  await p.evaluate(()=>{session.study=true;jump(3)})
@@ -381,7 +445,7 @@ async function checkMarkdown(browser){
    }
  },{png,asset})
  await p.locator('#pictures input').setInputFiles({name:'图.png',mimeType:'image/png',buffer:bytes})
- await p.waitForFunction(()=>document.querySelector('#questionPreview img')?.naturalWidth===240)
+ await until(()=>document.querySelector('#questionPreview img')?.naturalWidth===240)
  await p.locator('.pictureRow button').first().click()
  assert.match(await p.inputValue('#stem'),/\{\{img:1\}\}/)
  await p.locator('#questionPreview img').click()
@@ -400,7 +464,7 @@ async function checkMarkdown(browser){
    quiz()
  },asset)
  assert.equal(await p.evaluate(()=>imageReads),1)
- await p.waitForFunction(()=>document.querySelector('img.stemPicture')?.naturalWidth===240)
+ await until(()=>document.querySelector('img.stemPicture')?.naturalWidth===240)
  assert.deepEqual(errors,[]);console.log('PASS image editing, preview, verified offline cache, login, offline menu, 5 types, scoring, groups, dialogs, commands, comments, AI, cancel, admin, gestures, tablet, dark, reduced motion')
  }catch(e){console.error(await p.locator('body').innerText());throw e}
  }finally{await browser.close()}

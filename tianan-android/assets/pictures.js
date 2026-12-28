@@ -81,3 +81,17 @@ function attachPictures(q,scope,changed){
     }
   })
 }
+// Route an album selection to the system Photo Picker and a file selection
+// to the document provider. Both reuse the shared upload and validation code.
+function androidPictureButtons(root,input){
+  const row=document.createElement('div')
+  row.className='row'
+  input.hidden=true
+  for(const [label,accept] of [['相册','image/png,image/jpeg,image/webp'],['文件','.png,.jpg,.jpeg,.webp']]){
+    const button=document.createElement('button')
+    button.type='button';button.textContent=label;button.className='chosen'
+    button.onclick=()=>{input.accept=accept;input.click()}
+    row.append(button)
+  }
+  root.append(input,row)
+}

@@ -78,7 +78,7 @@ function pictureEditor(root,stem,q,{upload,source,changed,report}){
       return input
     }
     if(working)label.textContent='正在处理图片，请稍候…'
-    else if(list.length<6)root.append(pick(-1))
+    else if(list.length<6)androidPictureButtons(root,pick(-1))
     list.forEach((a,i)=>{
       const row=document.createElement('div'),img=new Image()
       img.alt='图 '+(i+1)

@@ -157,17 +157,7 @@ body.asking{overflow:hidden}
   .hero{padding:32px}.hero h1{font-size:32px}.hero:before{background-size:100% 222px}
   .courses{gap:16px;background:transparent}.courses .tile{min-height:108px;border-radius:22px}
   .courses .tile:before{display:none}
-  .paper{display:grid;grid-template-columns:minmax(0,1fr) 265px;gap:24px}
-  .paper aside,.paper aside.collapsed{display:block;position:sticky;top:85px;bottom:auto;align-self:start;z-index:1;animation:none;box-shadow:none;border-radius:22px;padding:10px 14px;max-height:calc(100vh - 180px)}
-  .numbers{max-height:56vh}.paper .numbers{max-height:calc(100vh - 335px);min-height:65px}
-  .paper section{min-width:0}header .mode{width:156px}
-  [data-page=quiz] .view{height:calc(100vh - 26px);display:flex;flex-direction:column}
-  main[data-page=quiz]{padding-bottom:0}
-  .paper{flex:1;min-height:0;overflow:hidden}
-  .paper section{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 4px 12px}
-  .paper aside,.paper aside.collapsed{position:static;max-height:100%}
-  .paper .numbers{max-height:calc(100vh - 390px)}
-  footer{position:static;margin:8px 289px 0 0;max-width:none;flex-shrink:0}
+  header .mode{width:156px}
   [data-page=settings],[data-page=aiConfig],[data-page=passwordPage],[data-page=program]{max-width:740px}
 }
 @media(min-width:1320px){.courses{grid-template-columns:repeat(3,minmax(0,1fr))}}
