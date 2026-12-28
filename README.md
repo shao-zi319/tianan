@@ -1,12 +1,90 @@
 # 题岸 · Tianan
 
-题库管理、试卷分发和移动端练习。服务端使用 Python 3.11 和 SQLite，提供账号、课程权限、题库、题图、评论和最近练习接口。
+题岸是一套面向学生和题库维护者的学习工具。管理员按学校、专业、学期和课程组织试卷，学生在手机或平板上下载试卷、离线练习、核对答案并整理错题。个人资料也可以单独导入设备，无需发布到学校题库。
 
-| 目录 | 内容 |
+**本项目由 AI 辅助完成。** AI 参与了代码编写、功能调试、测试和文档整理。应用内的 AI 讲解与审查是可选功能，常规练习无需配置模型密钥。
+
+## 仓库内容
+
+| 目录 | 当前状态 | 技术与用途 |
+| --- | --- | --- |
+| [tianan-harmonyos](tianan-harmonyos/) | 已提供源码 · 1.0.4 | ArkTS、ArkUI，手机和平板共用一个 entry 模块 |
+| [tianan-server](tianan-server/) | 已提供源码 | Python 3.11、SQLite、Pillow，包含移动 API 和本机网页后台 |
+| [tianan-android](tianan-android/) | 预留 | Android 客户端尚未上传到此仓库 |
+| [tianan-ios](tianan-ios/) | 预留 | iOS 客户端尚未上传到此仓库 |
+
+## 可以怎样使用
+
+- **学生练习**　按课程选卷，切换刷题、背题和即时判题。支持单选、多选、判断、填空和简答。交卷后查看得分和解析，按科目重新练习错题或收藏题。
+- **平板手写**　在简答题卡片或全屏画布中作答，使用画笔和橡皮。部分笔身交互取决于设备及系统支持。
+- **个人题库**　直接导入 [标准 Markdown 样卷](tianan-harmonyos/标准题库示例.md)，也可配置模型后将照片、文档和粘贴文本整理成试卷。个人试卷与学校目录分开管理。
+- **讨论与讲解**　有练习权限的用户可联网评论、回复和点赞。配置模型后可请求客观题讲解或简答题审查。生成的答案和解析需自行核对。
+- **题库维护**　按角色管理账号和课程授权，批量导入题库、编辑题干图片、更新试卷版本。可见范围和练习权限分别设置，课程可关联多个专业。
+
+## 在本机跑通第一套试卷
+
+以下以 Windows PowerShell、Python 3.11 和已安装 HarmonyOS 5.0.0（API 12）SDK 的 DevEco Studio 为例。仓库不含预设账号、真实题库和生产连接配置。
+
+### 1. 启动移动接口
+
+从仓库根目录执行以下命令。首次设置管理员时按提示输入两次密码。已有同名管理员时，`--set-admin` 会重置密码并注销其会话，日常启动只需运行最后一行。
+
+```powershell
+cd tianan-server
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -B -X utf8 ip-gateway/mobile.py --set-admin admin
+.\.venv\Scripts\python.exe -B -X utf8 ip-gateway/mobile.py
+```
+
+### 2. 建立本机目录
+
+另开终端，从仓库根目录运行以下命令。健康检查应返回 `code=0`。
+
+```powershell
+cd tianan-server
+Invoke-RestMethod http://127.0.0.1:18767/healthz
+.\.venv\Scripts\python.exe -B -X utf8 ip-gateway/admin.py
+```
+
+打开 [本机管理后台](http://127.0.0.1:18770/)，使用刚创建的管理员登录。依次添加学校、专业、学期和课程，录入一份试卷或按 [批量导入说明](tianan-server/ip-gateway/管理后台使用说明.md) 导入 Markdown。两个服务默认共用 `tianan-server/ip-gateway/admin.sqlite3`。
+
+### 3. 连接鸿蒙客户端
+
+用 DevEco Studio 打开 `tianan-harmonyos`，同步工程，选择 `entry`、`default` 和 Debug。启动模拟器，在可调用 hdc 的终端执行端口转发。
+
+```sh
+hdc rport tcp:18767 tcp:18767
+```
+
+运行应用，注册测试账号并选择对应学校及专业。如果启用了等待授权，先由管理员分配可见范围和练习权限。下载试卷并交卷，再断网重开缓存试卷，确认离线练习可用。结束后用 `hdc rport rm tcp:18767 tcp:18767` 解除转发，在服务终端按 Ctrl+C 停止进程。
+
+## 数据流与隐私
+
+| 数据 | 存储或传输方式 |
 | --- | --- |
-| [tianan-server](tianan-server/) | 服务端源码、本机管理后台、部署模板和测试 |
-| [tianan-harmonyos](tianan-harmonyos/) | 鸿蒙客户端预留目录 |
-| [tianan-android](tianan-android/) | Android 客户端预留目录 |
-| [tianan-ios](tianan-ios/) | iOS 客户端预留目录 |
+| 账号、授权、学校题库、题图、讨论 | 由服务端 SQLite 保存。客户端联网校验权限并缓存可练习的试卷 |
+| 成绩、错题、收藏、个人试卷 | 保存在设备应用目录，按账号与专业隔离。卸载或清除数据前先导出重要个人试卷 |
+| 最近练习 | 学校试卷同步试卷标识、版本及开始时间，供管理员查看最近练习。该记录不含答案和成绩 |
+| AI 请求 | 启用相应功能后，所选题目、作答或附件会发送给配置的模型服务商。请先遮盖个人信息并了解费用。密钥由鸿蒙安全存储保管 |
 
-从 [服务端快速开始](tianan-server/README.md) 创建管理员并启动本机服务。新安装默认使用空库。真实题库、账号数据、签名文件和部署配置保存在仓库之外。
+离线时使用最近同步的权限。服务端撤销权限后，离线设备可能仍能打开已有缓存，直到下次同步。
+
+## 测试与部署
+
+以下命令从仓库根目录运行，需 Node.js 24 和已安装服务端依赖的 Python 环境。缺少原始题库时，服务端跳过三项依赖历史数据的测试。
+
+```sh
+node --test tianan-harmonyos/tests/personal-paper.test.mjs
+python -B -X utf8 -m unittest discover -s tianan-server/tests -p "test_*.py"
+```
+
+鸿蒙端默认不带签名。Debug 使用回环地址，Release 需要显式配置 HTTPS。请在独立构建副本中配置网关和签名。移动端对外服务需配置 HTTPS 反向代理，本机管理网页仅供本机使用。不要提交私钥、签名材料、访问令牌、真实题库、数据库或生产配置。
+
+- [鸿蒙端使用与构建](tianan-harmonyos/README.md) · [题目解析示例](tianan-harmonyos/题目解析示例.md)
+- [服务端安装与升级](tianan-server/README.md) · [账号角色与接口](tianan-server/ip-gateway/账号与权限.md)
+- [课程与试卷编码](tianan-server/ip-gateway/五级题库编码规范.md) · [题干图片](tianan-server/ip-gateway/题干图片使用与升级.md)
+
+## 许可
+
+项目采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)。许可包含对 Anthropic 等排除方的限制，具体范围以许可证原文为准。随附的 [KaTeX](tianan-harmonyos/entry/src/main/resources/rawfile/katex-license.txt) 与 [Marked](tianan-harmonyos/entry/src/main/resources/rawfile/marked-license.txt) 保留各自的许可证。
