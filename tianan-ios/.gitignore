@@ -1,0 +1,14 @@
+Local*.xcconfig
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+node_modules/
+*.p12
+*.p8
+*.key
+*.mobileprovision
+*.cer
+*.pem
+*.ipa
+.DS_Store

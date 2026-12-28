@@ -1,0 +1,27 @@
+html{-webkit-text-size-adjust:100%;overscroll-behavior-x:none}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+button,input:not([type=checkbox]):not([type=radio]),textarea{-webkit-appearance:none}
+input,textarea,select,.blank{font-size:16px}
+button,nav,.numbers,.pill{-webkit-user-select:none}
+img{-webkit-touch-callout:none}
+input,textarea{scroll-margin-block:90px}
+@supports(height:100dvh){
+  dialog{max-height:90dvh}
+  @media(min-width:760px) and (min-height:500px){
+    [data-page=quiz] .view{height:calc(100dvh - 26px)}
+  }
+}
+@media(min-width:760px) and (max-width:900px) and (min-height:500px){
+  main{padding-inline:20px}
+  .paper{grid-template-columns:minmax(0,1fr) 218px;gap:16px}
+  footer{margin-right:234px}
+  .paper .numbers{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.inkBoard{margin:8px 0 14px;border:1px solid var(--line);background:var(--paper);border-radius:18px;padding:12px}
+.inkTools{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:8px}
+.inkTools button{font-size:14px;background:var(--neutral);padding:8px;min-height:40px}
+.inkTools button[aria-pressed=true]{color:var(--accent);background:var(--soft)}
+.inkBoard canvas{display:block;width:100%;aspect-ratio:4/3;touch-action:none;border-radius:10px;background:radial-gradient(circle,var(--line) 1px,transparent 1.3px) 0 0/18px 18px,var(--bg);-webkit-user-select:none}
+.inkBoard canvas[aria-readonly=true]{touch-action:pan-y}
+.inkBoard small{margin-top:8px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

@@ -11,13 +11,13 @@
 | [tianan-harmonyos](tianan-harmonyos/) | 已提供源码 · 1.0.4 | ArkTS、ArkUI，手机和平板共用一个 entry 模块 |
 | [tianan-server](tianan-server/) | 已提供源码 | Python 3.11、SQLite、Pillow，包含移动 API 和本机网页后台 |
 | [tianan-android](tianan-android/) | 已提供源码 · 1.0.3 | Java 和 WebView，支持手机、平板和离线练习 |
-| [tianan-ios](tianan-ios/) | 预留 | iOS 客户端尚未上传到此仓库 |
+| [tianan-ios](tianan-ios/) | 已提供源码 · 1.0.0 | Swift、UIKit 和 WKWebView，支持 iPhone、iPad 和简答手写 |
 
 ## 可以怎样使用
 
 - **学生练习**　按课程选卷，切换刷题、背题和即时判题。支持单选、多选、判断、填空和简答。交卷后查看得分和解析，按科目重新练习错题或收藏题。
-- **平板手写**　在简答题卡片或全屏画布中作答，使用画笔和橡皮。部分笔身交互取决于设备及系统支持。
-- **个人题库**　直接导入 [标准 Markdown 样卷](tianan-harmonyos/标准题库示例.md)，也可配置模型后将照片、文档和粘贴文本整理成试卷。个人试卷与学校目录分开管理。
+- **平板手写**　鸿蒙端可在简答题卡片或全屏画布中作答，使用画笔和橡皮。部分笔身交互取决于设备及系统支持。
+- **个人题库**　鸿蒙端可直接导入 [标准 Markdown 样卷](tianan-harmonyos/标准题库示例.md)，也可配置模型后将照片、文档和粘贴文本整理成试卷。个人试卷与学校目录分开管理。
 - **讨论与讲解**　有练习权限的用户可联网评论、回复和点赞。配置模型后可请求客观题讲解或简答题审查。生成的答案和解析需自行核对。
 - **题库维护**　按角色管理账号和课程授权，批量导入题库、编辑题干图片、更新试卷版本。可见范围和练习权限分别设置，课程可关联多个专业。
 
@@ -68,7 +68,11 @@ cd tianan-android
 ./build.ps1 -ApiOrigin $env:TIANAN_API_ORIGIN
 ```
 
-请事先设置环境变量，填写不含路径的 HTTPS 地址。默认输出未签名 APK，安装前需自行签名。专用 CA、公钥固定和安装步骤见 [安卓端构建说明](tianan-android/README.md#配置服务端)。平板手写和个人题库导入的操作说明适用于鸿蒙端，两个客户端的功能随版本有所不同。
+请事先设置环境变量，填写不含路径的 HTTPS 地址。默认输出未签名 APK，安装前需自行签名。专用 CA、公钥固定和安装步骤见 [安卓端构建说明](tianan-android/README.md#配置服务端)。个人题库导入及全屏手写说明适用于鸿蒙端。
+
+### 5. 连接 iPhone 和 iPad
+
+进入 [iOS 工程](tianan-ios/README.md)，在 Mac 上用 Xcode 打开 `Tianan.xcodeproj`。最低系统版本为 iOS / iPadOS 17。用本地 `Local.xcconfig` 配置 HTTPS 网关，选择 Tianan 方案运行。默认没有服务器地址或签名团队。iPad 宽屏并排显示试题和答题卡。简答笔迹只保存在设备上，纯手写按未判定计半分。详见子目录的构建命令和本地验证说明。
 
 ## 数据流与隐私
 
@@ -77,7 +81,7 @@ cd tianan-android
 | 账号、授权、学校题库、题图、讨论 | 由服务端 SQLite 保存。客户端联网校验权限并缓存可练习的试卷 |
 | 成绩、错题、收藏、个人试卷 | 保存在设备应用目录，按账号与专业隔离。卸载或清除数据前先导出重要个人试卷 |
 | 最近练习 | 学校试卷同步试卷标识、版本及开始时间，供管理员查看最近练习。该记录不含答案和成绩 |
-| AI 请求 | 启用相应功能后，所选题目、作答或附件会发送给配置的模型服务商。请先遮盖个人信息并了解费用。鸿蒙端使用安全存储，安卓端使用 Android Keystore 保护凭据 |
+| AI 请求 | 启用相应功能后，所选题目、作答或附件会发送给配置的模型服务商。请先遮盖个人信息并了解费用。鸿蒙端使用安全存储，安卓端使用 Android Keystore，iOS 使用钥匙串保护凭据 |
 
 离线时使用最近同步的权限。服务端撤销权限后，离线设备可能仍能打开已有缓存，直到下次同步。
 
@@ -90,8 +94,9 @@ node --test tianan-harmonyos/tests/personal-paper.test.mjs
 python -B -X utf8 -m unittest discover -s tianan-server/tests -p "test_*.py"
 ```
 
-两端源码均不含开发者签名。鸿蒙 Debug 可使用回环 HTTP，鸿蒙 Release 和 Android 需要显式配置 HTTPS。请在独立构建副本中配置网关和签名。移动端对外服务需配置 HTTPS 反向代理，本机管理网页仅供本机使用。不要提交私钥、签名材料、访问令牌、真实题库、数据库或生产配置。
+三端源码均不含开发者签名。鸿蒙 Debug 可使用回环 HTTP，鸿蒙 Release、Android 和 iOS 需要显式配置 HTTPS。请在独立构建副本中配置网关和签名。移动端对外服务需配置 HTTPS 反向代理，本机管理网页仅供本机使用。不要提交私钥、签名材料、访问令牌、真实题库、数据库或生产配置。
 
+- [iOS 与 iPadOS 使用、构建与测试](tianan-ios/README.md)
 - [安卓端使用、签名与测试](tianan-android/README.md)
 - [鸿蒙端使用与构建](tianan-harmonyos/README.md) · [题目解析示例](tianan-harmonyos/题目解析示例.md)
 - [服务端安装与升级](tianan-server/README.md) · [账号角色与接口](tianan-server/ip-gateway/账号与权限.md)
