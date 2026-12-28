@@ -54,11 +54,37 @@ function illustrated(q){
       '<small>缺少题图，请联网重新打开原卷</small>'
   }).join('')
 }
+function openPicture(target){
+  enlargePicture(target.src)
+  const preview=target.closest('.inkPreview')
+  if(!preview)return
+  const viewer=document.querySelector('.pictureViewer[open]')
+  const image=viewer.querySelector('img')
+  image.alt='手写答案，点击切换缩放'
+  if(!target.classList.contains('darkInk'))return
+  const light=preview.querySelector('.lightInk')
+  if(!light||light.src===target.src)return
+  // Keep authored colours intact. White paper makes dark custom ink legible in night mode.
+  const toggle=document.createElement('button')
+  toggle.type='button'
+  toggle.className='sheetTone'
+  toggle.textContent='查看白底原图'
+  viewer.classList.add('darkSheet')
+  toggle.onclick=()=>{
+    const dark=viewer.classList.toggle('darkSheet')
+    image.src=dark?target.src:light.src
+    toggle.textContent=dark?'查看白底原图':'恢复深色预览'
+  }
+  viewer.insertBefore(toggle,image)
+}
 document.addEventListener('click',e=>{
-  if(e.target.matches('img.stemPicture'))enlargePicture(e.target.src)
+  if(e.target.matches('img.stemPicture'))openPicture(e.target)
 })
 document.addEventListener('keydown',e=>{
-  if(e.key==='Enter'&&e.target.matches('img.stemPicture'))enlargePicture(e.target.src)
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches('img.stemPicture')){
+    e.preventDefault()
+    openPicture(e.target)
+  }
 })
 function attachPictures(q,scope,changed){
   return pictureEditor($('pictures'),$('stem'),q,{

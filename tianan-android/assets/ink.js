@@ -14,8 +14,8 @@ function penCommand(command){if(writing&&!busy&&!closePrompt)writing.command(com
 function inkPreview(answer){
   if(!answer.image)return ''
   const image=esc(answer.image),dark=esc(answer.darkImage||answer.image)
-  return '<div class="inkPreview"><img class="stemPicture lightInk" tabindex="0" alt="手写答案，点击放大" src="'+image+'">'+
-    '<img class="stemPicture darkInk" tabindex="0" alt="手写答案，点击放大" src="'+dark+'"></div>'
+  return '<div class="inkPreview"><img class="stemPicture lightInk" role="button" tabindex="0" alt="手写答案，点击放大" src="'+image+'">'+
+    '<img class="stemPicture darkInk" role="button" tabindex="0" alt="手写答案，点击放大" src="'+dark+'"></div>'
 }
 function beginWriting(question,answer){
   if(writing||busy||current!==quiz||session.record||session.study||question.type!=='short')return

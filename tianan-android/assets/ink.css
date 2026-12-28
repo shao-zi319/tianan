@@ -1,6 +1,8 @@
 /* The app's Android window already accounts for status and navigation bars. */
 .inkPreview{border-radius:18px;overflow:hidden;background:var(--paper);margin:12px 0}
-.inkPreview .stemPicture{max-width:100%;max-height:38vh;margin:0 auto;object-fit:contain}
+.inkPreview .stemPicture{max-width:100%;max-height:38vh;margin:0 auto;object-fit:contain;background:#fff}
+.inkPreview .darkInk,.pictureViewer.darkSheet[open]{background:#252b2c}
+.pictureViewer button.sheetTone{margin-left:8px;left:80px}
 .dark .lightInk,body:not(.dark) .darkInk{display:none}
 #shortAnswer textarea{padding:16px;border-radius:18px;height:160px}
 #shortAnswer .inkPreview+textarea{height:70px;min-height:70px}
