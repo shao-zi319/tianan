@@ -1,0 +1,6 @@
+{
+  "host": "deploy@your-server.example",
+  "port": 22,
+  "directory": "/srv/tianan/incoming",
+  "identity": "~/.ssh/id_ed25519"
+}

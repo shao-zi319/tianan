@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>题岸 · 题库目录</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#172747;font:16px/1.6 system-ui}
+main{max-width:960px;margin:5vh auto;padding:20px}header,form,.row,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:28px}form{margin:20px 0}input{min-width:0;flex:1;padding:13px;border:1px solid #ccd5de;border-radius:9px;font:14px monospace}
+button,a{cursor:pointer;border:none;font:inherit;color:#145849;background:#dff2ed;padding:8px 14px;border-radius:8px;text-decoration:none}
+button:hover,a:hover{background:#c5e8de}form button{background:#145849;color:white}form button:hover{background:#237766}
+section{background:white;padding:10px 22px;border-radius:14px;margin-top:20px}small,code{color:#516784;overflow-wrap:anywhere}
+.row{padding:16px 0;border-bottom:1px solid #edf0f5;justify-content:space-between}.row:last-child{border:0}
+strong,code{display:block}code{font-size:14px}#status{min-height:1.6em;color:#526280}
+</style>
+<main>
+<header><h1>题岸 · 题库目录</h1><small>学校 / 专业 / 学期 / 科目 / 套卷</small></header>
+<form><input aria-label="目录或套卷编码" placeholder="输入完整编码或任意一级前缀" required><button>定位</button></form>
+<nav></nav><section></section><p id="status" role="status"></p>
+</main>
+<script>
+const $=selector=>document.querySelector(selector)
+const list=$('section'), statusLine=$('#status'), input=$('input')
+function add(parent,tag,text,click){
+  const el=document.createElement(tag)
+  el.textContent=text
+  if(click) el.onclick=click
+  parent.append(el)
+  return el
+}
+let serial=0
+async function show(code='',after='',trail=[]){
+  const token=++serial
+  input.value=code
+  statusLine.textContent='正在读取…'
+  if(!after) list.replaceChildren()
+  const nav=$('nav')
+  nav.replaceChildren()
+  add(nav,'button','全部学校',()=>show())
+  const parts=code?code.split('-'):[]
+  parts.forEach((v,i)=>add(nav,'button',trail[i]||v,()=>show(parts.slice(0,i+1).join('-'),'',trail.slice(0,i+1))))
+  try{
+    const leaf=code.startsWith('C')&&parts.length===2
+    const path=leaf?'resolve?code='+encodeURIComponent(code):'catalog?'+new URLSearchParams({parent:code,after})
+    const response=await fetch('/api/v2/'+path)
+    if(!response.ok) throw Error('请检查编码或套卷状态')
+    const data=await response.json()
+    if(token!==serial)return
+    const rows=leaf?[data]:data.items
+    for(const item of rows){
+      const row=add(list,'div','')
+      row.className='row'
+      const info=add(row,'div','')
+      add(info,'strong',item.name||item.title)
+      add(info,'code',item.code)
+      if(item.id){
+        add(info,'small',item.count+' 题 · '+item.id+' · '+item.version)
+        const a=add(row,'a','下载 JSON')
+        a.href='/api/v2/banks/'+item.id+'/download?version='+item.version
+        a.download=item.code+'.json'
+        add(row,'button','复制编码',async()=>{
+          try{await navigator.clipboard.writeText(item.code);statusLine.textContent='已复制 '+item.code}
+          catch{input.value=item.code;input.select();statusLine.textContent='请手动复制选中编码'}
+        })
+      }else add(row,'button','进入 →',()=>show(item.code,'',item.code.startsWith('C')?[item.name]:[...parts.map((v,i)=>trail[i]||v),item.name]))
+    }
+    statusLine.textContent=rows.length?'':'此目录暂无可用内容'
+    if(data.next) add(list,'button','加载更多',event=>{event.target.remove();show(code,data.next,trail)})
+  }catch(error){if(token===serial)statusLine.textContent=error.message}
+}
+$('form').onsubmit=e=>{e.preventDefault();show(input.value.trim().toUpperCase())}
+show()
+</script>
+</html>

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "groups": [{
+    "term": "S000002-M000001-TG41", "course": "C000001",
+    "names": ["示例大学", "示例专业", "大四 · 第一学期", "药物分析"],
+    "papers": [
+      {"paper": "P000001", "file": "paper.example.json"}
+    ]
+  }]
+}
