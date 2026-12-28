@@ -14,6 +14,7 @@
     deleteImage: digest => local('deleteImage', digest),
     systemDark: () => matchMedia('(prefers-color-scheme: dark)').matches,
     setAppearance: dark => send({op:'appearance', dark}),
+    exportPaper: markdown => send({op:'exportPaper',markdown}),
     cancelAI: id => send({op:'cancel', id}),
     request: (id, path, key, body, ai) => send({op:'request', id, path, key:key || '', body:body || '{}', ai})
   })

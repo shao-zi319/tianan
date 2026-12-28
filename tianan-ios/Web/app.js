@@ -21,17 +21,17 @@ function toast(message){
   clearTimeout(toastTimer)
   toastTimer=setTimeout(()=>$('toast').textContent='',3800)
 }
-function request(path,key,body,ai=false,gradingCount=0,explain=false){
+function request(path,key,body,ai=false,gradingCount=0,explain=false,importing=false){
   return new Promise((resolve,reject)=>{
     const id=++seq
-    pending.set(id,{resolve,reject,ai,gradingCount,explain})
+    pending.set(id,{resolve,reject,ai,gradingCount,explain,importing})
     if(ai){
       stopReview=()=>{
         if(!pending.delete(id))return
-        reject(new ReviewError('已取消审查'))
+        reject(new ReviewError(importing?'已取消导入':'已取消审查'))
         Native.cancelAI?.(id)
       }
-      loadingStatus(gradingCount?'正在判分，取消后未判定的简答按半对交卷':'正在请求 AI 审查…')
+      loadingStatus(importing?'正在生成试卷，取消将放弃入库…':gradingCount?'正在判分，取消后未判定的简答按半对交卷':'正在请求 AI 审查…')
     }
     try{Native.request(id,path,key,body,ai)}catch(e){pending.delete(id);reject(e)}
   }).finally(()=>{
@@ -47,6 +47,7 @@ function receive(id,status,text){
     if(status<=0)throw new ApiError(5002,status<0?'无法验证服务证书，请检查设备时间':'连接失败，请检查网络后重试')
     if(job.ai){
       if(status!==200)throw new ReviewError(httpProblem(status))
+      if(job.importing)return job.resolve(completionContent(text))
       if(job.explain)return job.resolve(parseExplanationCompletion(text))
       return job.resolve(job.gradingCount?parseGrading(text,job.gradingCount):parseCompletion(text))
     }
@@ -66,6 +67,7 @@ function write(key,value){
 }
 function personal(name){return user.id+'_'+user.major+'_'+name}
 function reportPractice(item){
+  if(isPrivatePaper(item?.id))return
   const key=personal('pending-practice')
   syncPractice(token,user.major,()=>Native.loadStudy(key),value=>Native.saveStudy(key,value),item)
 }
@@ -150,6 +152,7 @@ function back(){
   if(closePrompt){closePrompt();return true}
   if(stopReview){stopReview();return true}
   if(busy)return true
+  if(current===quiz&&inkBack())return true
   if(current===quiz&&card){setCard(false);return true}
   if(!parentPage)return false
   run(parentPage)
@@ -252,7 +255,7 @@ async function sync(){
     throw e
   }
 }
-function all(){return dir.snapshot.banks}
+function all(){return dir.snapshot.banks.concat(localItems())}
 function migrateHistory(){
   const history=get('history')
   let changed=false
@@ -340,6 +343,7 @@ function banks(){
   }
   page(banks,head(subject?subject.title:'题库',subject?up:home,btn('同步',sync))+
     modePicker(mode,m=>{mode=m;banks()})+
+    (subject?'':tile('我的上传','本地题库 · '+localItems().length+' 套',()=>personalLibrary(banks),'book'))+
     '<input type="search" placeholder="搜索课程、套卷或编码" id="search" value="'+esc(search)+'">'+
     (subject?switcher([['','全部'],['chapter','章节'],['assessment','测试'],['other','其他']].map(([v,n])=>[n,()=>{kind=v;banks()}]),['','chapter','assessment','other'].indexOf(kind)):'')+
     '<div id="list"></div>',true)
@@ -356,6 +360,7 @@ function banks(){
 function me(){
   reset()
   page(me,head('我的',home)+'<section class="hero"><small>'+esc(roleName(user.role))+'</small><h1>'+esc(user.username)+'</h1>'+esc(programName(user,schools))+'</section>'+
+    tile('个人题库','导入、练习与管理',()=>personalLibrary(me),'book')+
     tile('练习记录',logs().length+' 次交卷',records,'clock')+tile('错题本','按课程复习',()=>collection('wrong'),'mistake')+
     tile('我的收藏','查看收藏的题目',()=>collection('favorite'),'favorite')+tile('练习与外观','即时判题、评论、主题',settings,'settings')+
     tile('AI 审查','简答审查、客观题讲解与密钥',()=>aiConfig(me),'review')+tile('学校与专业','更换学习目录',program,'book')+
@@ -379,6 +384,7 @@ function delayMs(){return delayOptions.includes(pref.delayMs)?pref.delayMs:1000}
 function settings(){
   reset()
   page(settings,head('练习与外观',me)+'<small>管理员可查看最近练习的 5 套题库和开始时间。作答和成绩仅保存在本机。</small>'+
+    tile('题库上传','AI 整理或标准 MD 导入',()=>paperUpload(settings),'book')+
     [['instant','即时判题'],...(pref.instant?[['autoNext','判题后自动翻页']]:[]),['comments','题目评论区'],['quiet','减少动画']].map(([k,n])=>tile(n,(pref[k]??(k==='comments'))?'已开启':'已关闭',()=>{
     pref[k]=!(pref[k]??(k==='comments'));write('settings',pref);appearance();settings()
   }).replace('class="tile"','role="switch" aria-checked="'+!!(pref[k]??(k==='comments'))+'" class="tile setting"')+(k==='autoNext'?'<small>最后一题停留在当前页，由你手动交卷。</small>'+(pref.autoNext?
@@ -458,11 +464,12 @@ function begin(data){
   if(data.record)result()
   else quiz()
 }
-async function start(item,qid='',record=null,origin=current){
+async function start(item,qid='',record=null,origin=current,recite=false){
   if(!item?.canPractice)return toast('此试卷尚未开放练习权限')
   if(record&&(record.version!==item.version||record.answers?.length!==item.count))return toast('原作答不可用，无法复现本次练习')
   let bank=get('paper_'+item.id,null)
   const cached=validBank(bank,item)
+  if(!cached&&isPrivatePaper(item.id))return toast('本地试卷不可用，请重新导入')
   if(!cached)bank=await download(token,item)
   await syncPictures(bank,item)
   if(!cached){
@@ -475,7 +482,7 @@ async function start(item,qid='',record=null,origin=current){
   }
   const index=qid?bank.questions.findIndex(q=>q.id===qid):0
   if(index<0)return toast('当前版本找不到这道题')
-  const study=!!qid||(!record&&mode==='recite'&&current===banks)
+  const study=recite||!!qid||(!record&&mode==='recite'&&current===banks)
   begin({bank,item,origin,index,study,record})
   if(!record&&!qid){
     put('last',item.id)
@@ -621,7 +628,7 @@ function quiz(){
     if(pref.instant&&!record)content+='<div id="checkAnswer"'+(show?' hidden':'')+'>'+btn('对照参考答案',check,'wide')+'</div>'
   }
   if(show)content+='<div id="solution"><div class="card"><b>'+(q.answerSource==='student_reference'?'学生参考 · 仅供参考':'参考答案')+'</b>'+referenceText(q)+(q.analysis?'<small>解析</small>'+markdown(q.analysis,'analysis'):'')+'</div>'+
-    (pref.comments!==false?btn('题目评论区',()=>comments(0),'wide'):'')+'</div>'
+    (!isPrivatePaper(sourceAt(i).bank)&&pref.comments!==false?btn('题目评论区',()=>comments(0),'wide'):'')+'</div>'
   if(show&&objective(q)&&!q.stemImages?.length){
     content+=btn(a.explanation?'重新讲解':'AI 讲解',()=>explainQuestion(q,a),'wide chosen')
     if(a.explanation)content+='<div class="card"><b>AI 讲解</b><small>仅供参考，不参与判分</small><div id="aiExplanation" class="reviewMath">'+esc(a.explanation)+'</div></div>'

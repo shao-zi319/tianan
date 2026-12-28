@@ -11,13 +11,13 @@
 | [tianan-harmonyos](tianan-harmonyos/) | 已提供源码 · 1.0.4 | ArkTS、ArkUI，手机和平板共用一个 entry 模块 |
 | [tianan-server](tianan-server/) | 已提供源码 | Python 3.11、SQLite、Pillow，包含移动 API 和本机网页后台 |
 | [tianan-android](tianan-android/) | 已提供源码 · 1.0.3 | Java 和 WebView，支持手机、平板和离线练习 |
-| [tianan-ios](tianan-ios/) | 已提供源码 · 1.0.0 | Swift、UIKit 和 WKWebView，支持 iPhone、iPad 和简答手写 |
+| [tianan-ios](tianan-ios/) | 已提供源码 · 1.1.0 | Swift、UIKit 和 WKWebView，支持 iPhone、iPad、个人题库 AI 导入和 Apple Pencil |
 
 ## 可以怎样使用
 
 - **学生练习**　按课程选卷，切换刷题、背题和即时判题。支持单选、多选、判断、填空和简答。交卷后查看得分和解析，按科目重新练习错题或收藏题。
-- **平板手写**　鸿蒙端可在简答题卡片或全屏画布中作答，使用画笔和橡皮。部分笔身交互取决于设备及系统支持。
-- **个人题库**　鸿蒙端可直接导入 [标准 Markdown 样卷](tianan-harmonyos/标准题库示例.md)，也可配置模型后将照片、文档和粘贴文本整理成试卷。个人试卷与学校目录分开管理。
+- **平板手写**　鸿蒙端和 iPad 可在简答题卡片或全屏画布中作答，使用画笔和橡皮。部分笔身交互取决于设备及系统支持。
+- **个人题库**　鸿蒙端和 iOS 端可直接导入 [标准 Markdown 样卷](tianan-harmonyos/标准题库示例.md)，也可配置模型后将照片、文档和粘贴文本整理成试卷。个人试卷与学校目录分开管理。
 - **讨论与讲解**　有练习权限的用户可联网评论、回复和点赞。配置模型后可请求客观题讲解或简答题审查。生成的答案和解析需自行核对。
 - **题库维护**　按角色管理账号和课程授权，批量导入题库、编辑题干图片、更新试卷版本。可见范围和练习权限分别设置，课程可关联多个专业。
 
@@ -68,11 +68,11 @@ cd tianan-android
 ./build.ps1 -ApiOrigin $env:TIANAN_API_ORIGIN
 ```
 
-请事先设置环境变量，填写不含路径的 HTTPS 地址。默认输出未签名 APK，安装前需自行签名。专用 CA、公钥固定和安装步骤见 [安卓端构建说明](tianan-android/README.md#配置服务端)。个人题库导入及全屏手写说明适用于鸿蒙端。
+请事先设置环境变量，填写不含路径的 HTTPS 地址。默认输出未签名 APK，安装前需自行签名。专用 CA、公钥固定和安装步骤见 [安卓端构建说明](tianan-android/README.md#配置服务端)。个人题库导入及全屏手写说明适用于鸿蒙端和 iOS 端。
 
 ### 5. 连接 iPhone 和 iPad
 
-进入 [iOS 工程](tianan-ios/README.md)，在 Mac 上用 Xcode 打开 `Tianan.xcodeproj`。最低系统版本为 iOS / iPadOS 17。用本地 `Local.xcconfig` 配置 HTTPS 网关，选择 Tianan 方案运行。默认没有服务器地址或签名团队。iPad 宽屏并排显示试题和答题卡。简答笔迹只保存在设备上，纯手写按未判定计半分。详见子目录的构建命令和本地验证说明。
+进入 [iOS 工程](tianan-ios/README.md)，在 Mac 上用 Xcode 打开 `Tianan.xcodeproj`。最低系统版本为 iOS / iPadOS 17。用本地 `Local.xcconfig` 配置 HTTPS 网关，选择 Tianan 方案运行。默认没有服务器地址或签名团队。iPad 宽屏并排显示试题和答题卡。简答笔迹只保存在设备上，纯手写按未判定计半分。从「题库 → 我的上传」导入个人试卷。支持 Apple Pencil 双击切换橡皮、Apple Pencil Pro 轻捏开关轮盘。详见 [个人题库](tianan-ios/README.md#个人题库) 和 [手写操作](tianan-ios/README.md#apple-pencil-与手写)。
 
 ## 数据流与隐私
 

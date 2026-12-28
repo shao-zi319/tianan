@@ -52,6 +52,9 @@ final class ReaderController: UIViewController, WKUIDelegate, WKNavigationDelega
         config.userContentController.add(receiver, name: "tianan")
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         web = WKWebView(frame: .zero, configuration: config)
+        let pencil = UIPencilInteraction()
+        pencil.delegate = self
+        web.addInteraction(pencil)
         web.uiDelegate = self
         web.navigationDelegate = self
         web.allowsLinkPreview = false
@@ -124,6 +127,8 @@ final class ReaderController: UIViewController, WKUIDelegate, WKNavigationDelega
 
     func handle(_ message: [String: Any]) {
         switch message["op"] as? String {
+        case "exportPaper":
+            if let markdown = message["markdown"] as? String { exportPaper(markdown) }
         case "request": network.send(message)
         case "cancel":
             if let id = message["id"] as? Int { network.cancel(id) }
@@ -145,5 +150,50 @@ final class ReaderController: UIViewController, WKUIDelegate, WKNavigationDelega
         }
     }
 
+    private func exportPaper(_ markdown: String) {
+        guard presentedViewController == nil, markdown.utf8.count <= 1_048_576 else { return }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let file = folder.appendingPathComponent("题岸试卷.md")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(markdown.utf8).write(to: file, options: [.atomic, .completeFileProtection])
+            let panel = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+            panel.popoverPresentationController?.sourceView = web
+            panel.popoverPresentationController?.sourceRect = CGRect(x: web.bounds.midX, y: web.bounds.midY, width: 1, height: 1)
+            panel.completionWithItemsHandler = { _, _, _, _ in
+                try? FileManager.default.removeItem(at: folder)
+            }
+            present(panel, animated: true)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            web.evaluateJavaScript("toast('无法创建导出文件，请检查本机空间')")
+        }
+    }
+
     deinit { network.stop() }
+}
+
+extension ReaderController: UIPencilInteractionDelegate {
+    private func pencilEvent(_ action: String) {
+        guard presentedViewController == nil, allowed(web.url) else { return }
+        web.callAsyncJavaScript("pencilGesture(action)", arguments: ["action": action],
+                                in: nil, in: .page, completionHandler: nil)
+    }
+
+    // Fallback for iPadOS 17.0–17.4. Newer systems prefer didReceiveTap.
+    func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+        if UIPencilInteraction.preferredTapAction != .ignore { pencilEvent("tap") }
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        if UIPencilInteraction.preferredTapAction != .ignore { pencilEvent("tap") }
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        if squeeze.phase == .ended && UIPencilInteraction.preferredSqueezeAction != .ignore {
+            pencilEvent("squeeze")
+        }
+    }
 }
