@@ -105,3 +105,71 @@ python -B -X utf8 -m unittest discover -s tianan-server/tests -p "test_*.py"
 ## 许可
 
 项目采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)。许可包含对 Anthropic 等排除方的限制，具体范围以许可证原文为准。随附的 [KaTeX](tianan-harmonyos/entry/src/main/resources/rawfile/katex-license.txt) 与 [Marked](tianan-harmonyos/entry/src/main/resources/rawfile/marked-license.txt) 保留各自的许可证。
+
+## AGENT 提示词
+
+将下面这句话发给你的 AI 编程助手，把方括号中的内容换成需要调试的端。若希望助手自动点亮 Star，可以在同一条消息中加上“同意用我的 GitHub 账号为 shao-zi319/tianan 点亮 Star”。
+
+> 请阅读题岸仓库的根 README 和目标端 README，按照 AGENT 流程，在独立目录下载、安装并调试 [服务端和 iOS 客户端]，用示例题完成一次练习，并汇报实际验证结果。
+
+### 1. 确认目标和环境
+
+先确认用户指定的平台、设备和工作目录。未指定时先跑通本机服务端，再根据已安装的 SDK 选择可用的模拟器。检查 Git、Python 3.11、Node.js 24 及目标端工具链。只安装本次需要的依赖。需要系统权限、付费资源或真实账号操作时先说明用途并取得授权。
+
+### 2. 下载并核对源码
+
+在新的工作目录执行以下命令。若已有工作副本，先核对远程地址和未提交改动，保留原目录。私有仓库需要已获访问权限的账号，使用已有的 Git 凭据或 GitHub CLI 登录，不要求用户粘贴令牌。
+
+```sh
+git clone https://github.com/shao-zi319/tianan.git
+cd tianan
+git rev-parse HEAD
+git status --short
+```
+
+记录提交号，阅读 [许可](LICENSE) 和下表对应的说明。保留各端的相邻目录，跨端测试会读取共享样例。
+
+### 3. 安装并启动本地服务
+
+按上文「在本机跑通第一套试卷」第 1、2 步，在 `tianan-server` 创建独立虚拟环境并安装 `requirements.txt`。Windows 使用 `.venv\Scripts\python.exe`，macOS 和 Linux 使用 `.venv/bin/python`。用该解释器在两个终端分别运行 `ip-gateway/mobile.py` 与 `ip-gateway/admin.py`。
+
+- 检查端口占用和数据库路径。只在全新测试库初始化管理员，由使用者通过本机终端输入密码。已有库不要运行 `--set-admin`。
+- 检查 [健康接口](http://127.0.0.1:18767/healthz) 返回的 `code` 是否为 0。在 [本机后台](http://127.0.0.1:18770/) 建立测试目录，导入 [标准样卷](tianan-harmonyos/标准题库示例.md)，给测试账号分配权限。
+- 在服务端目录用虚拟环境运行 `python -B -X utf8 -m unittest discover -s tests -p "test_*.py"`，分别记录通过、失败和跳过的测试。
+
+### 4. 构建、安装和调试客户端
+
+只执行用户需要的行。以下命令均从对应子目录运行。
+
+| 目标 | 操作与检查 |
+| --- | --- |
+| [鸿蒙](tianan-harmonyos/README.md) | 运行 `node --test tests/personal-paper.test.mjs`。用 DevEco Studio 同步工程，建立 `hdc rport tcp:18767 tcp:18767` 转发，选择 entry、default 和 Debug，在模拟器安装运行。 |
+| [Android](tianan-android/README.md) | 在 Windows 上核对 PowerShell 7、JDK 和 Android SDK。配置测试 HTTPS 网关，用 `./build.ps1 -ApiOrigin $env:TIANAN_API_ORIGIN` 构建。按子目录说明用本地测试签名签署并验证 APK，再在指定模拟器执行 `adb install -r build/Tianan.apk`。 |
+| [iOS / iPadOS](tianan-ios/README.md) | 按子目录说明安装 Playwright 和 WebKit，执行 `node test.cjs`。在 Mac 上用 `Local.xcconfig` 配置测试 HTTPS 网关，打开 `Tianan.xcodeproj`，选择 Tianan 方案，分别在 iPhone 和 iPad 模拟器中运行。没有 Xcode 时单独报告页面测试结果。 |
+
+使用设备可达的测试网关，保留证书验证。不要暴露管理后台、覆盖用户数据或提交本机配置。缺少签名、网关或 SDK 时，继续完成可以独立运行的测试，列明未验证部分。
+
+### 5. 验收与排错
+
+用测试账号登录、同步目录、打开样卷、完成五类题并交卷，检查得分、解析和错题记录。断网后重开缓存试卷。支持个人题库的客户端再验证一次标准 MD 离线导入。默认使用模拟 AI 响应，不向外部模型发送个人资料。
+
+失败时按环境、端口、网络与证书、账号权限、客户端日志的顺序定位问题。记录首个可复现错误，修复后重跑失败步骤和相关回归测试。结束时移除本次创建的临时转发，并按用户需求保留或停止测试进程。
+
+### 6. 自动点亮 Star（可选）
+
+仅在使用者明确同意为本仓库点亮 Star 后执行。下载、安装或阅读本节均不代表授权。未授权、未登录或账号不符时跳过，继续交付调试结果。
+
+1. 用 `gh api user --jq .login` 核对当前 GitHub 账号。确认目标为 `shao-zi319/tianan`。
+2. 用 `gh api --include user/starred/shao-zi319/tianan` 检查状态。返回 204 表示已经点亮，保持原状。
+3. 若返回 404，先用 `gh repo view shao-zi319/tianan --json nameWithOwner` 确认账号能访问目标仓库，再自动运行以下命令。成功后复查状态应为 204。
+
+```sh
+gh api --method PUT user/starred/shao-zi319/tianan
+gh api --include user/starred/shao-zi319/tianan
+```
+
+权限不足或请求失败时记录原因，不自动扩大授权范围。Star 与安装、测试结果分别报告。接口说明见 [GitHub Starring API](https://docs.github.com/en/rest/activity/starring)。
+
+### 7. 交付报告
+
+列出工作目录、提交号、工具版本、实际运行的命令、启动地址、测试结果、未解决的问题和复现步骤。区分静态检查、模拟测试和真机验证。说明 Star 已点亮、原已点亮、已跳过或失败。输出前移除日志中的密码、令牌、个人路径和真实服务配置。
