@@ -62,13 +62,38 @@ for(const file of list){
   assert.ok(!sensitive.test(source),'Review possible secret or workstation path in '+file)
   if(file.startsWith(ets)){
     if(/@kit\.(?:RemoteCommunication|Network|Connectivity|CloudFoundation)Kit|@ohos\.(?:net|request)|\b(?:fetch|WebSocket|XMLHttpRequest)\s*\(/.test(source)){
-      assert.equal(file,ets+'services/ModelProvider.ets','Review new networking code in '+file)
+      const bank=file===ets+'services/BankGateway.ets'
+      assert.ok(bank || file===ets+'services/ModelProvider.ets','Review new networking code in '+file)
       transports++
-      for(const rule of ['autoRedirect: false',"proxy: 'no-proxy'",'session.post(p.endpoint, body','endpoint(p.endpoint, p.local) === p.endpoint']){
+      const operations=bank?['bankURL(server, path, token)','session.post(url, body, receive)','session.get(url, receive)',
+        "remoteValidation: 'system'",'certificatePinning:',"hashAlgorithm: 'SHA-256'","'X-Tianan-Images': '1'"]:
+        ['session.post(p.endpoint, body','session.get(address,','const address = catalogAddress(p.endpoint, p.local)','endpoint(p.endpoint, p.local, !!p.embedding) === p.endpoint', 'decodeVectors(raw, count, token)']
+      for(const rule of ['autoRedirect: false',"proxy: 'no-proxy'",...operations]){
         assert.ok(source.includes(rule),'Missing transport rule '+rule)
       }
     }
-    assert.ok(!/\b(?:https?|wss?):\/\/[\w[]|\.loadUrl\(|\.javaScriptProxy\(|\bstartAbility\(|\bconsole\./i.test(source),'Review literal URL, JS proxy, logging or external invocation in '+file)
+    // No production bank endpoint. Only loopback examples and the external, fixed server guide are allowed.
+    let audited=source
+    if(file===ets+'domain/BankServer.ets'){
+      for(const literal of ["BANK_REPO: string = 'https://github.com/shao-zi319/tianan/tree/main/tianan-server'",
+          "TEST_ORIGIN: string = 'http://127.0.0.1:18767'"]){
+        assert.ok(audited.includes(literal),'Review bank address or repository link')
+        audited=audited.replace(literal,'')
+      }
+    }
+    if(file===ets+'ui/ServerGuide.ets'){
+      assert.ok(audited.includes('context().openLink(BANK_REPO)'))
+      assert.ok(audited.includes("this.Command('服务端下载地址', BANK_REPO)"), 'Distinguish downloads from the mobile API')
+      audited=audited.replace("'http://127.0.0.1:18770/'", "''").replace('context().openLink(BANK_REPO)','')
+    }
+    if(file===ets+'domain/ProviderCatalog.ets'){
+      for(const base of ['https://api.openai.com/v1','https://api.moonshot.cn/v1','https://api.moonshot.ai/v1',
+          'https://open.bigmodel.cn/api/paas/v4','https://api.deepseek.com/v1']){
+        assert.ok(audited.includes("base: '"+base+"'"),'Missing provider template '+base)
+        audited=audited.replace("base: '"+base+"'", "base: ''")
+      }
+    }
+    assert.ok(!/\b(?:https?|wss?):\/\/[\w[]|\.openLink\s*\(|\bHyperlink\s*\(|\.loadUrl\(|\.javaScriptProxy\(|\bstartAbility\(|\bconsole\./i.test(audited),'Review literal URL, JS proxy, logging or external invocation in '+file)
     if(/\bWeb\(\{/.test(source)){
       assert.ok(allowedWeb.includes(file),'Unexpected Web component: '+file)
       for(const option of ['.blockNetwork(true)','.fileAccess(false)','.domStorageAccess(false)','$rawfile(']){
@@ -86,8 +111,8 @@ for(const file of list){
   }
   if(file.endsWith('.svg')) assert.ok(!/<script|<foreignObject|\b(?:href|src)="(?!#)/i.test(source),'Review vector asset '+file)
 }
-assert.equal(transports,1)
+assert.equal(transports,2)
 assert.equal(views,2)
 assert.ok(!read(ets+'services/Backup.ets').includes('readKey('))
 assert.ok(read(ets+'services/Vault.ets').includes('asset.Accessibility.DEVICE_UNLOCKED'))
-console.log('PASS  '+list.length+' source files, isolated bundle, no signing config, API-only transport, 2 offline Web views, verified bundled dependencies.')
+console.log('PASS  '+list.length+' source files, isolated bundle, no signing config, 2 opt-in transports (model and bank), 2 offline Web views, verified bundled dependencies.')

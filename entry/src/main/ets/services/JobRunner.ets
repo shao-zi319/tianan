@@ -1,12 +1,13 @@
+import { BatchWindow, batchWindow } from '../domain/BankQueue';
 import { Workspace } from './Workspace';
 import { ModelProvider } from './ModelProvider';
 import { runModel, ask } from './ModelRunner';
 import { Job, Batch, Space } from '../domain/Types';
-import { jobOf, acceptBatch, interruptJob, pendingRequests, summary } from '../domain/Jobs';
+import { jobOf, acceptBatch, interruptJob, summary } from '../domain/Jobs';
 import { PLAN_JOB } from '../domain/PlanningAI';
 import { copy, UserError, messageOf } from '../domain/Common';
-import { ModelProfile, canSend, requireModelAccess } from '../domain/Model';
-import { RequestData, requestBody } from '../domain/Protocol';
+import { ModelProfile, requireModelAccess } from '../domain/Model';
+import { RequestData } from '../domain/Protocol';
 
 function change(ws: Workspace, id: string, work: (job: Job, s: Space) => void): void {
   if (!ws.commit((s: Space) => work(jobOf(s, id), s))) {
@@ -14,24 +15,25 @@ function change(ws: Workspace, id: string, work: (job: Job, s: Space) => void): 
   }
 }
 
-export function validateRun(ws: Workspace, job: Job, p: ModelProfile): RequestData[] {
+export function validateRun(ws: Workspace, job: Job, p: ModelProfile, maximum: number = 60): BatchWindow {
   requireModelAccess(ws.models);
-  const requests = pendingRequests(ws.space, job);
-  canSend(p, requests.length);
-  requests.forEach((request: RequestData) => { requestBody(p, request); });
-  return requests;
+  return batchWindow(ws.space, job, p, maximum);
 }
 
 // Each batch is committed before starting its successor. No timer, refresh or restore ever starts a job.
-export async function runJob(ws: Workspace, proposal: Job, p: ModelProfile): Promise<void> {
+export async function runJob(ws: Workspace, proposal: Job, p: ModelProfile, approved: RequestData[]): Promise<void> {
   if (ws.working) return;
   const id = proposal.id;
   let started = false;
-  await runModel(ws, '正在检查任务', proposal.kind !== PLAN_JOB, async (client: ModelProvider) => {
+  await runModel(ws, '正在检查任务', proposal.kind !== PLAN_JOB || proposal.batches.length > 1, async (client: ModelProvider) => {
     const existing = ws.space.jobs.find((j: Job) => j.id === id);
     const base = existing || proposal;
-    const requests = validateRun(ws, base, p);
-    const pending = base.batches.map((b: Batch, i: number) => b.count > b.accepted ? i : -1).filter((n: number) => n >= 0);
+    const requests = validateRun(ws, base, p, approved.length).requests;
+    if (JSON.stringify(requests) !== JSON.stringify(approved)) {
+      throw new UserError('批次内容或预算已变化，请重新预览。');
+    }
+    const pending = base.batches.map((b: Batch, i: number) => b.count > b.accepted ? i : -1)
+      .filter((n: number) => n >= 0).slice(0, requests.length);
     if (!ws.commit((s: Space) => {
       if (!existing) s.jobs.unshift(copy(base));
       const job = jobOf(s, id);
@@ -44,7 +46,8 @@ export async function runJob(ws: Workspace, proposal: Job, p: ModelProfile): Pro
       for (let i = 0; i < pending.length; i++) {
         client.ensureActive();
         const index = pending[i];
-        ws.working = base.kind === PLAN_JOB ? '正在生成知识点草稿' : '正在出题 · 第 ' + (i + 1) + ' / ' + pending.length + ' 批';
+        ws.working = base.kind === PLAN_JOB && base.batches.length === 1 ? '正在生成知识点草稿' :
+          (base.kind === PLAN_JOB ? '正在分析试卷' : '正在出题') + ' · 第 ' + (index + 1) + ' / ' + base.batches.length + ' 批';
         change(ws, id, (j: Job) => {
           j.batches[index].state = '运行中';
           j.batches[index].error = '';
@@ -64,7 +67,8 @@ export async function runJob(ws: Workspace, proposal: Job, p: ModelProfile): Pro
       }
       change(ws, id, (j: Job) => {
         const stats = summary(j);
-        j.state = !stats.remaining ? '已完成' : stats.received ? '部分完成' : '校验失败';
+        j.state = !stats.remaining ? '已完成' : !stats.received ? '校验失败' :
+          j.batches.some((b: Batch) => b.error.length > 0) ? '部分完成' : '已暂停';
       });
     } catch (e) {
       change(ws, id, (j: Job) => interruptJob(j, messageOf(e as Error), client.stopped === '已取消'));

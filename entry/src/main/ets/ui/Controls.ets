@@ -2,12 +2,12 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { accentColor, iconFilter, selectionColor } from '../model/Theme';
 import { SelectionAccessibility } from '../pages/SelectionAccessibility';
 
-export function ink(dark: boolean): string { return dark ? '#E9F4F1' : '#17352F'; }
-export function dim(dark: boolean): string { return dark ? '#A2B7B0' : '#60746F'; }
-export function canvas(dark: boolean): string { return dark ? '#101816' : '#F4F7F6'; }
-export function panel(dark: boolean): string { return dark ? '#1C2826' : '#FFFFFF'; }
-export function layer(dark: boolean): string { return dark ? '#263632' : '#EBF1EF'; }
-export function edge(dark: boolean): string { return dark ? '#33443F' : '#DFE9E5'; }
+export function ink(dark: boolean): string { return dark ? '#F2F6F5' : '#152120'; }
+export function dim(dark: boolean): string { return dark ? '#B0BFBB' : '#566864'; }
+export function canvas(dark: boolean): string { return dark ? '#101516' : '#F9FBFA'; }
+export function panel(dark: boolean): string { return dark ? '#1E2425' : '#FFFFFF'; }
+export function layer(dark: boolean): string { return dark ? '#252B2C' : '#EFF3F2'; }
+export function edge(dark: boolean): string { return dark ? '#343A3B' : '#E5EAE9'; }
 export function accent(dark: boolean): string { return accentColor(dark); }
 export function pale(dark: boolean): string { return selectionColor(dark); }
 export function warn(dark: boolean): string { return dark ? '#FFCA82' : '#975107'; }
@@ -15,6 +15,23 @@ export function sand(dark: boolean): string { return dark ? '#473625' : '#FFF1DA
 export function danger(dark: boolean): string { return dark ? '#FFACA7' : '#AD3632'; }
 export function rose(dark: boolean): string { return dark ? '#472826' : '#FCE8E5'; }
 export function contrast(dark: boolean): string { return dark ? '#082D25' : '#FFFFFF'; }
+
+export function pressEffect(motion: boolean, scale: number = 0.97): ClickEffect | null {
+  return motion ? {level: ClickEffectLevel.LIGHT, scale: scale} : null;
+}
+
+// Draw the original 24-unit chevron as geometry. High-density phone renderers
+// can clip its SVG mask when the button has an immersive material.
+@Component
+export struct BackMark {
+  @Prop color: string = '#006F60';
+
+  build() {
+    Polyline().width(22).height(22).points([[13.75, 4.58], [7.33, 11], [13.75, 17.42]])
+      .fill(Color.Transparent).stroke(this.color).strokeWidth(1.7)
+      .strokeLineCap(LineCapStyle.Round).strokeLineJoin(LineJoinStyle.Round).accessibilityLevel('no')
+  }
+}
 
 @Component
 export struct Icon {
@@ -30,6 +47,7 @@ export struct Icon {
 
 @Component
 export struct SectionTitle {
+  @StorageProp('shoreMotion') motion: boolean = true;
   @Prop title: string;
   @Prop action: string = '';
   @Prop dark: boolean = false;
@@ -42,7 +60,7 @@ export struct SectionTitle {
         Row({space: 3}) {
           Text(this.action).fontSize(14).fontWeight(FontWeight.Medium).fontColor(accent(this.dark))
           Icon({src: $r('app.media.ic_arrow'), scaleVp: 15, color: accent(this.dark)})
-        }.constraintSize({minHeight: 38}).onClick(this.onAction).accessibilityGroup(true)
+        }.constraintSize({minHeight: 38}).clickEffect(pressEffect(this.motion)).onClick(this.onAction).accessibilityGroup(true)
       }
     }.width('100%').constraintSize({minHeight: 32}).margin({top: 6})
   }
@@ -64,6 +82,7 @@ export struct LineText {
 
 @Component
 export struct Action {
+  @StorageProp('shoreMotion') motion: boolean = true;
   @Prop label: string;
   @Prop dark: boolean = false;
   @Prop kind: string = 'primary';
@@ -98,12 +117,13 @@ export struct Action {
       .padding({left: this.compact ? 13 : 12, right: this.compact ? 13 : 12, top: 8, bottom: 8})
       .constraintSize({minHeight: this.compact ? 38 : 48}).borderRadius(this.compact ? 12 : 15)
       .backgroundColor(this.fill()).opacity(this.disabled ? 0.46 : 1).enabled(!this.disabled)
-      .accessibilityText(this.label).onClick(this.onTap)
+      .accessibilityText(this.label).clickEffect(pressEffect(this.motion)).onClick(this.onTap)
   }
 }
 
 @Component
 export struct Chip {
+  @StorageProp('shoreMotion') motion: boolean = true;
   @Prop label: string;
   @Prop active: boolean = false;
   @Prop dark: boolean = false;
@@ -119,7 +139,7 @@ export struct Chip {
       .border({width: 1, radius: 12, color: this.active ? accent(this.dark) : Color.Transparent})
       .enabled(!this.disabled).opacity(this.disabled ? 0.5 : 1)
       .attributeModifier(new SelectionAccessibility(this.label, this.active))
-      .onClick(this.onTap).id(this.label)
+      .clickEffect(pressEffect(this.motion)).onClick(this.onTap).id(this.label)
   }
 }
 
@@ -178,6 +198,7 @@ export struct Field {
 
 @Component
 export struct ItemRow {
+  @StorageProp('shoreMotion') motion: boolean = true;
   @Prop title: string;
   @Prop subtitle: string = '';
   @Prop value: string = '';
@@ -215,7 +236,7 @@ export struct ItemRow {
       if (this.arrow) { Icon({src: $r('app.media.ic_arrow'), color: dim(this.dark), scaleVp: 16}) }
     }.padding({left: this.flat ? 0 : 16, right: this.flat ? 0 : 15, top: 15, bottom: 15})
       .width('100%').backgroundColor(this.flat ? Color.Transparent : panel(this.dark)).borderRadius(this.flat ? 0 : 18)
-      .id(this.tag || this.title).onClick(this.onTap).accessibilityGroup(true)
+      .id(this.tag || this.title).clickEffect(pressEffect(this.motion)).onClick(this.onTap).accessibilityGroup(true)
   }
 }
 

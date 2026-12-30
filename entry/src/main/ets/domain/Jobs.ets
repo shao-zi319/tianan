@@ -1,9 +1,12 @@
-import { Space, Batch, Job, Edition, TYPES } from './Types';
-import { newBatch, newJob, acceptPlanDraft, planPrompt, questionPrompt, readObject, safeText, PLAN_JOB, BANK_JOB } from './PlanningAI';
+import { topicOffset } from './SourcePositions';
+import { isLesson, loadLesson } from './Lesson';
+import { Space, Note, TextLink, Topic, Batch, Job, Edition, TYPES, current, REASONS } from './Types';
+import { newBatch, newJob, acceptPlanDraft, pendingPlanRequests, questionPrompt, readObject, safeText, PLAN_JOB, BANK_JOB } from './PlanningAI';
 import { normalized, requireThat, UserError, uid } from './Common';
 import { Question } from '../model/Quiz';
 import { questionIssue } from '../model/Validation';
 import { info, paperOf, newPaper, saveQuestion, decodePaper, currentQuestions } from './Bank';
+import { topicAliases, resolveIds } from './TopicMap';
 import { RequestData } from './Protocol';
 
 interface GeneratedList { questions: Object[]; }
@@ -50,12 +53,74 @@ export function summary(job: Job): JobSummary {
   return value;
 }
 
+// Only transmit an opt-in list of built-in reason labels. Answers, question text,
+// handwritten work, free text and private comments stay on the device.
+export function mistakeLabels(s: Space): Map<string, string[]> {
+  const aliases = topicAliases(current(s).topics);
+  const items = new Map<string, Edition>();
+  const result = new Map<string, string[]>();
+  const allowed = REASONS.concat(['粗心']);
+  const excluded = new Set<string>(s.excluded);
+  for (const q of currentQuestions(s)) if (q.verified && !excluded.has(q.key)) items.set(q.key, q);
+  for (const session of s.sessions) {
+    if (!session.finished || session.mode === '背题') continue;
+    for (const a of session.items) {
+      const q = items.get(a.key);
+      if (!q || !allowed.includes(a.reason) || !['wrong', 'partial'].includes(a.verdict)) continue;
+      for (const topic of resolveIds(q.topics, aliases)) {
+        const labels = result.get(topic) || [];
+        if (!labels.includes(a.reason)) labels.push(a.reason);
+        result.set(topic, labels);
+      }
+    }
+  }
+  return result;
+}
+
+export function withReasons(job: Job): boolean {
+  return job.kind === BANK_JOB && ['coverage-v1:reasons', 'manual-v1:reasons'].includes(job.draft);
+}
+
+// Only a bounded lesson excerpt is handed to a writing model, never the learner's responses or a whole note.
+export function lessonContext(s: Space, b: Batch): string {
+  if (!b.lesson) return '';
+  const note = s.notes.find((n: Note) => n.id === b.lesson);
+  if (!note || !isLesson(note) || note.topic !== b.topic || note.changed !== b.lessonChanged) {
+    throw new UserError('所选课堂已变化，请根据当前课堂重新出题。');
+  }
+  const lesson = loadLesson(note);
+  return [lesson.title, lesson.goal, lesson.intro.slice(0, 660).replace(/[\uD800-\uDBFF]$/, '')].join('\n');
+}
+
+// Apply identical references to the batch used to size a request and the one shown to the learner.
+export function writingReferences(s: Space, b: Batch, example: string = '', lesson: string = '', offset: number = -1,
+  drill: string = '', support?: TextLink): void {
+  if (support) b.support = {id: support.id, offset: support.offset};
+  if (drill) b.drill = drill;
+  if (example) b.example = example;
+  if (lesson) {
+    const note = s.notes.find((n: Note) => n.id === lesson);
+    if (!note) throw new UserError('未找到本节课堂，请重新选择。');
+    b.lesson = note.id;
+    b.lessonChanged = note.changed;
+  }
+  if (b.citation) {
+    const topic = current(s).topics.find((t: Topic) => t.id === b.topic);
+    const start = offset >= 0 ? offset : topicOffset(topic, b.citation);
+    if (start || b.offsets) b.offsets = [start];
+  }
+}
+
+export function connectWriting(s: Space, job: Job, example: string, lesson: string, offset: number = -1,
+  drill: string = '', support?: TextLink): void {
+  for (const b of job.batches) writingReferences(s, b, example, lesson, offset, drill, support);
+}
+
 export function pendingRequests(s: Space, job: Job): RequestData[] {
   const data = summary(job);
   requireThat(job.state !== '已取消' && data.remaining > 0 && data.total <= 60, '此任务已结束或超过请求上限。');
   if (job.kind === PLAN_JOB) {
-    requireThat(job.batches.length === 1 && data.total === 1, '规划任务的结构异常。');
-    return [planPrompt(s, job)];
+    return pendingPlanRequests(s, job);
   }
   requireThat(job.kind === BANK_JOB && job.title.trim().length > 0 && job.title.length <= 120, '无效的出题任务。');
   if (job.paper) {
@@ -63,8 +128,9 @@ export function pendingRequests(s: Space, job: Job): RequestData[] {
     requireThat(!paper.archived && paper.keys.length + data.remaining <= 500, '目标题库已归档或空间不足，请先整理题库。');
   }
   const result: RequestData[] = [];
+  const reasons = withReasons(job) ? mistakeLabels(s) : new Map<string, string[]>();
   job.batches.forEach((b: Batch, i: number) => {
-    if (b.accepted < b.count) result.push(questionPrompt(s, b, i));
+    if (b.accepted < b.count) result.push(questionPrompt(s, b, i, reasons.get(b.topic) || [], lessonContext(s, b)));
   });
   return result;
 }
@@ -98,7 +164,10 @@ function acceptQuestions(s: Space, job: Job, b: Batch, raw: string, model: strin
   requireThat(Array.isArray(parsed.questions) && parsed.questions.length > 0 && parsed.questions.length <= 10,
     '回复缺少有效的 questions 数组或数量异常。');
   const seen = new Set<string>(currentQuestions(s, '', true).map((q: Edition) => normalized(q.stem)));
-  const meta = info(b.topic, 'AI 原创');
+  const meta = info(b.topic, b.example ? 'AI 变式' : 'AI 原创');
+  if (b.support) meta.support = b.support;
+  if (b.example) meta.example = b.example;
+  if (b.offsets?.[0]) meta.sourceOffset = b.offsets[0];
   meta.level = b.level;
   meta.citation = b.citation;
   meta.verified = false;
@@ -111,8 +180,9 @@ function acceptQuestions(s: Space, job: Job, b: Batch, raw: string, model: strin
     try { question = fromItem(item, b.types); }
     catch (_) { invalid++; continue; }
     if (seen.has(normalized(question.stem))) { repeated++; continue; }
-    if (!job.paper) job.paper = newPaper(s, job.title, 'AI 原创').id;
-    saveQuestion(s, paperOf(s, job.paper), question, meta);
+    if (!job.paper) job.paper = newPaper(s, job.title, meta.origin).id;
+    const saved = saveQuestion(s, paperOf(s, job.paper), question, meta);
+    b.outputs = (b.outputs || []).concat([saved.key]);
     seen.add(normalized(question.stem));
     b.types.splice(b.types.indexOf(question.type), 1);
     b.accepted++;
@@ -126,7 +196,7 @@ export function acceptBatch(s: Space, job: Job, b: Batch, raw: string, model: st
   if (b.accepted >= b.count) return;
   requireThat(b.state === '运行中' && job.state === '运行中', '任务已停止。');
   b.error = '';
-  if (job.kind === PLAN_JOB) acceptPlanDraft(s, job, raw);
+  if (job.kind === PLAN_JOB) acceptPlanDraft(s, job, raw, job.batches.findIndex((row: Batch) => row.id === b.id));
   else acceptQuestions(s, job, b, raw, model);
   b.state = b.accepted === b.count ? '已完成' : b.accepted ? '部分完成' : '校验失败';
   job.state = summary(job).remaining ? '运行中' : '已完成';

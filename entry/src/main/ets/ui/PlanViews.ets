@@ -1,14 +1,23 @@
+import { topicOffset } from '../domain/SourcePositions';
+import { BankExamples } from './BankExamples';
+import { DropChoice } from './DropChoice';
+import { PlanActions, openPlanTask, reviewPlanTask } from './PlanActions';
+import { planWindow, PlanWindow, periodGoal } from '../domain/Schedule';
+import { ScheduleGrid } from './ScheduleGrid';
+import { TopicAudit } from './TopicAudit';
+import { TopicEdge } from '../domain/Types';
+import { Branch, branches, pathsOf, traitLabel, belongsTo } from '../domain/TopicMap';
 import { Workspace } from '../services/Workspace';
-import { current, GoalVersion, Plan, Space, Task, Topic, activePlan, Activity, Note, newNote, newTopic,
+import { current, GoalVersion, Plan, Space, Task, Topic, Paper, activePlan, Activity, Note, newNote, newTopic,
   topicTitle } from '../domain/Types';
 import { changesSince } from '../domain/PlanDiff';
-import { markLearned, restorePlan } from '../domain/Planner';
+import { restorePlan } from '../domain/Planner';
 import { searchChunks, cite, chunkOf } from '../domain/Library';
 import { coverage, Coverage } from '../domain/Bank';
 import { summarize, Mastery, practiceProgress, remainingTask } from '../domain/Practice';
-import { dateKey, shortDay, stamp, copy, brief, plusDays, weekDay } from '../domain/Common';
+import { dateKey, shortDay, stamp, copy, brief, plusDays, validDay } from '../domain/Common';
 import { ReviewText } from '../pages/ReviewText';
-import { Action, ItemRow, LineText, Hint, Choice, SectionTitle, Metric, ink, dim, panel, pale, accent,
+import { Action, ItemRow, LineText, Hint, SectionTitle, Metric, ink, dim, panel, pale, accent,
   warn } from './Controls';
 
 @Component
@@ -16,16 +25,26 @@ export struct PlanViews {
   @ObjectLink ws: Workspace;
   @Prop dark: boolean = false;
   @State scope: string = '全部';
-  @State pageSize: number = 21;
+  @State private windowRows: PlanWindow = planWindow([], [], '全部', dateKey());
+  @State private completedCount: number = 0;
+  private scopes: string[] = ['全部', '周历', '月历', '未完成'];
+  @State private startRow: number = 0;
+  @State private editingDates: boolean = false;
+  private pageSize: number = 2;
   @State selected: string = dateKey();
   @State display: string = '目录';
-  @State expanded: boolean = false;
+  @State tree: Branch[] = [];
+  private structures: string[] = ['目录', '前置图', '薄弱点', '覆盖检查'];
+  @State private chapterIndex: number = 0;
+  @State private catalogStart: number = 0;
+  @State private detailIndex: number = 0;
+  @State private detailPage: number = 0;
+  private detailSections: string[] = ['本节学习', '知识点档案', '关联资料', '笔记与课堂'];
   @State topic: Topic = newTopic();
   @State task: Task | undefined = undefined;
   @State stats: Mastery[] = [];
   @State coverageRows: Coverage[] = [];
   @State done: string[] = [];
-  @State checked: boolean = false;
   @State zoom: number = 1;
   @State private anchorScale: number = 1;
   @State plan: Plan | undefined = undefined;
@@ -43,6 +62,28 @@ export struct PlanViews {
   }
 
   aboutToAppear(): void {
+    if (this.ws.router.page === '学习计划') {
+      const saved = this.ws.router.detail.split('/');
+      if (saved[0] === 'schedule' && this.scopes.includes(saved[1]) && validDay(saved[2])) {
+        this.scope = saved[1];
+        this.selected = saved[2];
+        this.startRow = Math.max(0, Number(saved[3]) || 0);
+      }
+    }
+    this.refreshPlan();
+    if (this.ws.router.page === '知识结构') {
+      this.tree = branches(current(this.ws.space).topics);
+      const saved = this.ws.router.detail.split('/');
+      if (this.structures.includes(saved[0])) this.display = saved[0];
+      this.chapterIndex = this.tree[Number(saved[1])] ? Number(saved[1]) : 0;
+      this.catalogStart = Math.max(0, Number(saved[2]) || 0);
+      if (this.catalogStart >= (this.display === '目录' ? this.tree[this.chapterIndex]?.topics.length || 0 : this.graphRows().length)) {
+        this.catalogStart = 0;
+      }
+    }
+  }
+
+  private refreshPlan(): void {
     const active = activePlan(this.ws.space);
     if (active) {
       const progress = practiceProgress(this.ws.space);
@@ -53,23 +94,45 @@ export struct PlanViews {
     }
     this.stats = summarize(this.ws.space);
     this.coverageRows = coverage(this.ws.space);
-    this.topic = current(this.ws.space).topics.find((t: Topic) => t.id === this.ws.router.id) || newTopic();
+    this.topic = current(this.ws.space).topics.find((t: Topic) => belongsTo(t, this.ws.router.id)) || newTopic();
     this.task = this.plan?.tasks.find((t: Task) => t.id === this.ws.router.detail);
     this.done = this.ws.space.activity.map((a: Activity) => a.task);
-    this.checked = !!this.task && this.done.includes(this.task.id);
+    if (this.plan && this.ws.router.page === '学习计划') {
+      const completed = new Set<string>(this.done);
+      this.completedCount = this.plan.tasks.filter((t: Task) => completed.has(t.id)).length;
+      this.windowRows = planWindow(this.plan.tasks, this.done, this.scope, this.selected);
+      if (this.startRow >= this.windowRows.rows.length) this.startRow = 0;
+    }
   }
 
   private metric(id: string): string {
     return this.stats.find((m: Mastery) => m.topic === id)?.label || '未诊断';
   }
 
-  private tasks(): Task[] {
-    if (!this.plan) return [];
-    if (this.scope === '全部') return this.plan.tasks;
-    if (this.scope === '未完成') return this.plan.tasks.filter((t: Task) => !this.done.includes(t.id));
-    const left = plusDays(this.selected, -weekDay(this.selected));
-    return this.plan.tasks.filter((t: Task) => this.scope === '月历' ?
-      t.date.startsWith(this.selected.slice(0, 7)) : t.date >= left && t.date < plusDays(left, 7));
+  private rememberDate(): void {
+    this.ws.remember('schedule/' + this.scope + '/' + this.selected + '/' + this.startRow);
+  }
+
+  private move(scope: string, date: string): void {
+    if (!this.plan || !validDay(date)) return;
+    this.scope = scope;
+    this.selected = date;
+    this.startRow = 0;
+    this.windowRows = planWindow(this.plan.tasks, this.done, scope, date);
+    this.rememberDate();
+  }
+
+  private target(p: Plan): string {
+    const original = activePlan(this.ws.space) || p;
+    return (this.scope === '周历' ? '周目标 · ' : '月目标 · ') +
+      periodGoal(original, this.windowRows, current(this.ws.space).topics);
+  }
+
+  private totals(): string {
+    const r = this.windowRows;
+    if (!r.rows.length) return '这段时间暂无学习安排。';
+    return '已完成 ' + r.completed + ' / ' + r.rows.length + ' 项 · 还需 ' + r.left + ' 分钟' +
+      (r.count ? ' · ' + r.count + ' 题' : '');
   }
 
   private changeState(state: string): void {
@@ -87,13 +150,12 @@ export struct PlanViews {
   }
 
   private open(t: Task): void {
-    if (this.done.includes(t.id)) this.ws.go('知识点详情', t.topic);
-    else if (t.kind === '练习') this.ws.compose('专项', '', t.topic, t.count, t.id);
-    else this.ws.go('学习任务', t.topic, t.id);
+    if (this.done.includes(t.id)) reviewPlanTask(this.ws, t);
+    else openPlanTask(this.ws, t);
   }
 
   private sourceText(t: Topic): string {
-    if (t.source) return chunkOf(this.ws.space, t.source)?.text || '';
+    if (t.source) return chunkOf(this.ws.space, t.source)?.text.slice(t.sourceOffset || 0) || '';
     return searchChunks(this.ws.space, t.title, '', 1)[0]?.text || '';
   }
 
@@ -103,6 +165,11 @@ export struct PlanViews {
 
   private matching(t: Topic): number {
     return this.coverageRows.find((c: Coverage) => c.topic.id === t.id)?.ready || 0;
+  }
+
+  private sources(t: Topic): string {
+    const count = this.coverageRows.find((c: Coverage) => c.topic.id === t.id)?.sources || 0;
+    return count > 0 ? count + ' 处引用' : '待补资料';
   }
 
   private planLabel(p: Plan): string {
@@ -162,50 +229,91 @@ export struct PlanViews {
     Text(this.ws.space.title).fontColor(ink(this.dark)).fontSize(23).fontWeight(FontWeight.Bold)
     LineText({text: p.start + ' 至 ' + p.end + ' · ' + p.reason, dark: this.dark})
     Row() {
-      Metric({label: '已完成', value: p.tasks.filter((t: Task) => this.done.includes(t.id)).length + '/' + p.tasks.length, dark: this.dark}).layoutWeight(1)
+      Metric({label: '已完成', value: this.completedCount + '/' + p.tasks.length, dark: this.dark}).layoutWeight(1)
       Metric({label: '预计分钟', value: String(p.required), dark: this.dark}).layoutWeight(1)
       Metric({label: '未完整覆盖', value: String(p.missing.length), dark: this.dark}).layoutWeight(1)
     }.width('100%').padding(14).backgroundColor(panel(this.dark)).borderRadius(17)
+    if (p.stages?.length) {
+      LineText({text: '学习阶段 · AI 建议\n' + (p.stages || []).join('\n'), dark: this.dark})
+    }
     if (p.missing.length) {
       Hint({text: '待调整：' + p.missing.map((id: string) => topicTitle(this.ws.space, id)).join('、'), warning: true, dark: this.dark})
     }
-    Row({space: 10}) {
-      Action({label: '重排未来', dark: this.dark, onTap: () => this.ws.go('调整目标', 'replan')}).layoutWeight(1)
-      Action({label: '改期或请假', dark: this.dark, kind: 'soft', onTap: () => this.ws.go('调整目标', 'today')}).layoutWeight(1)
-    }
-    SectionTitle({title: '学习日程', action: '历史版本', dark: this.dark, onAction: () => this.ws.go('计划版本')})
-    Choice({options: ['全部', '本周', '月历', '未完成'], selected: this.scope, dark: this.dark,
-      select: (v: string) => { this.scope = v; this.pageSize = 21; }})
-    if (this.scope === '月历') {
-      Row() {
-        Action({label: '上月', compact: true, kind: 'neutral', dark: this.dark,
-          onTap: () => { this.selected = plusDays(this.selected.slice(0, 8) + '01', -1); }})
-        Text(this.selected.slice(0, 7)).textAlign(TextAlign.Center).layoutWeight(1).fontSize(17).fontColor(ink(this.dark))
-        Action({label: '下月', compact: true, kind: 'neutral', dark: this.dark,
-          onTap: () => { this.selected = plusDays(this.selected.slice(0, 8) + '01', 32); }})
-      }.width('100%')
-    }
-    if (!this.tasks().length) { LineText({text: '这段时间暂无匹配的安排。', dark: this.dark}) }
-    ForEach(this.tasks().slice(0, this.pageSize), (t: Task, i: number) => {
-      if (i === 0 || this.tasks()[i - 1].date !== t.date) {
-        Text(shortDay(t.date) + (t.date === this.ws.today ? '　今天' : '')).fontColor(accent(this.dark))
-          .fontSize(15).fontWeight(FontWeight.Medium).margin({top: 8})
+    SectionTitle({title: '学习日程', action: this.editingDates ? '收起调整' : '管理计划', dark: this.dark,
+      onAction: () => { this.editingDates = !this.editingDates; }})
+    if (this.editingDates) {
+      ItemRow({title: '重排未来', subtitle: '根据作答记录和可用时间重新规划', dark: this.dark,
+        icon: $r('app.media.ic_plan'), onTap: () => this.ws.go('调整目标', 'replan')})
+      ItemRow({title: '改期或请假', subtitle: '调整某天的可用时间', dark: this.dark,
+        icon: $r('app.media.ic_clock'), onTap: () => this.ws.go('调整目标', 'today')})
+      ItemRow({title: '复习日程', subtitle: p.routine || '灵活推荐', dark: this.dark,
+        icon: $r('app.media.ic_review'), onTap: () => this.ws.go('复习日程')})
+      if (this.ws.space.papers.some((p: Paper) => !p.archived)) {
+        ItemRow({title: '用卷进度', subtitle: '按卷查看关联考点、已答题目和到期复习', tag: 'schedule-banks',
+          icon: $r('app.media.ic_book'), dark: this.dark, onTap: () => this.ws.go('用卷进度')})
       }
-      ItemRow({title: t.kind + ' · ' + t.title, subtitle: t.minutes + ' 分钟' + (t.count ? ' · ' + t.count + ' 题' : '') +
-        (t.locked ? ' · 固定' : ''), dark: this.dark, value: this.done.includes(t.id) ? '已完成' : t.date < this.ws.today ? '待补' : '',
-        showIcon: false, onTap: () => this.open(t)})
-    }, (t: Task, i: number) => this.scope + i + t.id)
-    if (this.tasks().length > this.pageSize) {
-      Action({label: '更多日程', kind: 'text', dark: this.dark, onTap: () => { this.pageSize += 21; }})
+      ItemRow({title: '历史版本', subtitle: '比较或恢复保留的计划', dark: this.dark,
+        icon: $r('app.media.ic_layers'), onTap: () => this.ws.go('计划版本')})
+    } else {
+      DropChoice({title: '查看', labels: this.scopes, selected: this.scopes.indexOf(this.scope), dark: this.dark,
+        tag: 'schedule-view', choose: (i: number) => this.move(this.scopes[i], ['周历', '月历'].includes(this.scope) &&
+          ['周历', '月历'].includes(this.scopes[i]) ? this.selected : this.ws.today)})
+      if (this.scope === '周历') {
+        Row({space: 6}) {
+          Action({label: '上周', compact: true, kind: 'neutral', dark: this.dark,
+            onTap: () => this.move('周历', plusDays(this.selected, -7))})
+          Text(this.windowRows.start.slice(5) + ' 至 ' + this.windowRows.end.slice(5))
+            .textAlign(TextAlign.Center).layoutWeight(1).fontSize(16).fontColor(ink(this.dark))
+            .fontWeight(FontWeight.Bold).onClick(() => this.move('周历', this.ws.today)).accessibilityText('回到本周')
+          Action({label: '下周', compact: true, kind: 'neutral', dark: this.dark,
+            onTap: () => this.move('周历', plusDays(this.selected, 7))})
+        }.width('100%')
+      }
+      if (this.scope === '周历' || this.scope === '月历') {
+        if (this.windowRows.rows.length) {
+          LineText({text: this.target(p), dark: this.dark, tone: 'ink'})
+        }
+        LineText({text: this.totals(), dark: this.dark, tone: 'accent'})
+      }
+      if (this.scope === '月历') {
+        ScheduleGrid({ws: this.ws, dark: this.dark, monthDate: this.selected, tasks: p.tasks, completed: this.done,
+          viewed: (date: string) => this.move('月历', date), open: (task: Task) => this.open(task),
+          changed: (date: string) => { this.selected = date; this.refreshPlan(); this.rememberDate(); }})
+      } else {
+        if (!this.windowRows.rows.length && this.scope !== '周历') {
+          LineText({text: this.scope === '未完成' ? '所有已排任务都完成了。' : '暂无匹配的安排。', dark: this.dark})
+        }
+        ForEach(this.windowRows.rows.slice(this.startRow, this.startRow + this.pageSize), (t: Task, i: number) => {
+          if (i === 0 || this.windowRows.rows[this.startRow + i - 1]?.date !== t.date) {
+            Text(shortDay(t.date) + (t.date === this.ws.today ? '　今天' : '')).fontColor(accent(this.dark))
+              .fontSize(15).fontWeight(FontWeight.Medium).margin({top: 8})
+          }
+          ItemRow({title: t.kind + ' · ' + t.title, subtitle: t.minutes + ' 分钟' + (t.count ? ' · ' + t.count + ' 题' : '') +
+            (t.locked ? ' · 固定' : ''), dark: this.dark, value: this.done.includes(t.id) ? t.kind === '练习' ?
+              '已完成 · 复盘' : '已完成' : t.date < this.ws.today ? '待补' : '',
+            showIcon: false, onTap: () => this.open(t)})
+        }, (t: Task, i: number) => this.scope + i + t.id + t.date + t.minutes)
+        if (this.windowRows.rows.length > this.pageSize) {
+          Row({space: 10}) {
+            Action({label: '上一页', compact: true, kind: 'neutral', dark: this.dark, disabled: !this.startRow,
+              onTap: () => { this.startRow -= this.pageSize; this.rememberDate(); }})
+            Text((Math.floor(this.startRow / this.pageSize) + 1) + ' / ' + Math.ceil(this.windowRows.rows.length / this.pageSize))
+              .textAlign(TextAlign.Center).layoutWeight(1).fontSize(14).fontColor(dim(this.dark))
+            Action({label: '下一页', compact: true, kind: 'soft', dark: this.dark,
+              disabled: this.startRow + this.pageSize >= this.windowRows.rows.length,
+              onTap: () => { this.startRow += this.pageSize; this.rememberDate(); }})
+          }.width('100%')
+        }
+      }
     }
   }
 
   @Builder
   Versions() {
     Hint({text: '恢复计划会同时恢复当时的目标档案和知识结构。练习历史与笔记仍可查看。', dark: this.dark})
-    ForEach(this.ws.space.plans.slice().reverse(), (p: Plan, i: number) => {
+    ForEach(this.ws.space.plans.slice().reverse().slice(this.catalogStart, this.catalogStart + 3), (p: Plan, i: number) => {
       Column({space: 9}) {
-        Text('版本 ' + (this.ws.space.plans.length - i) + ' · ' + p.reason).fontSize(18).fontWeight(FontWeight.Bold).fontColor(ink(this.dark))
+        Text('版本 ' + (this.ws.space.plans.length - this.catalogStart - i) + ' · ' + p.reason).fontSize(18).fontWeight(FontWeight.Bold).fontColor(ink(this.dark))
         LineText({text: stamp(p.created) + ' · 截至 ' + p.end, dark: this.dark})
         LineText({text: this.planLabel(p), dark: this.dark, tone: 'ink'})
         if (p.id === this.ws.space.planId) { LineText({text: '当前版本', dark: this.dark, tone: 'accent'}) }
@@ -226,6 +334,47 @@ export struct PlanViews {
         }
       }.padding(18).width('100%').alignItems(HorizontalAlign.Start).backgroundColor(panel(this.dark)).borderRadius(17)
     }, (p: Plan) => p.id)
+    this.CatalogPages(this.ws.space.plans.length, 3)
+  }
+
+  private showPage(start: number): void {
+    this.catalogStart = start;
+    this.compareId = '';
+    this.ws.remember(this.display + '/' + this.chapterIndex + '/' + this.catalogStart);
+    this.ws.jump();
+  }
+
+  @Builder
+  CatalogPages(total: number, size: number) {
+    if (total > size) {
+      Row({space: 10}) {
+        Action({label: '上一页', kind: 'neutral', compact: true, dark: this.dark, disabled: !this.catalogStart,
+          onTap: () => this.showPage(this.catalogStart - size)})
+        Text((Math.floor(this.catalogStart / size) + 1) + ' / ' + Math.ceil(total / size)).fontSize(14)
+          .fontColor(dim(this.dark)).textAlign(TextAlign.Center).layoutWeight(1)
+        Action({label: '下一页', kind: 'soft', compact: true, dark: this.dark, disabled: this.catalogStart + size >= total,
+          onTap: () => this.showPage(this.catalogStart + size)})
+      }.width('100%')
+    }
+  }
+
+  @Builder
+  Directory() {
+    if (this.tree.length) {
+      DropChoice({title: '章节', labels: this.tree.map((row: Branch) => row.path + ' · ' + row.topics.length + ' 项'),
+        selected: this.chapterIndex, dark: this.dark, tag: 'chapter-view', choose: (index: number) => {
+          this.chapterIndex = index;
+          this.showPage(0);
+        }})
+      ForEach(this.tree[this.chapterIndex].topics.slice(this.catalogStart, this.catalogStart + 3), (t: Topic) => {
+        ItemRow({title: t.title, showIcon: false, dark: this.dark, value: this.metric(t.id),
+          subtitle: (t.concept ? t.concept + ' · ' : '') + this.matching(t) + ' 道题' +
+            (t.skills?.length ? ' · ' + t.skills.length + ' 项技能' : '') +
+            ' · ' + this.sources(t) + (t.skipped ? ' · 已跳过' : ''),
+          onTap: () => this.ws.go('知识点详情', t.id)})
+      }, (t: Topic) => this.chapterIndex + '/' + t.id)
+      this.CatalogPages(this.tree[this.chapterIndex].topics.length, 3)
+    }
   }
 
   @Builder
@@ -234,12 +383,19 @@ export struct PlanViews {
       Action({label: '编辑结构', dark: this.dark, onTap: () => this.ws.go('调整目标', 'map')}).layoutWeight(1)
       Action({label: 'AI 拟稿', dark: this.dark, kind: 'soft', onTap: () => this.ws.go('AI 规划')}).layoutWeight(1)
     }
-    Choice({options: ['目录', '前置图', '薄弱点'], selected: this.display, dark: this.dark, select: (v: string) => { this.display = v; }})
-    if (this.display === '前置图') {
+    DropChoice({title: '查看', labels: this.structures, selected: this.structures.indexOf(this.display),
+      dark: this.dark, tag: 'structure-view', choose: (index: number) => {
+        this.display = this.structures[index];
+        this.showPage(0);
+      }})
+    if (this.display === '目录') { this.Directory() }
+    else if (this.display === '覆盖检查') {
+      TopicAudit({ws: this.ws, dark: this.dark, rows: this.coverageRows, evidence: this.stats})
+    } else if (this.display === '前置图') {
       LineText({text: '从左到右依次学习，双指缩放或横向滑动。', dark: this.dark})
       Scroll() {
         Column({space: 16}) {
-          ForEach(this.graphRows(), (t: Topic) => {
+          ForEach(this.graphRows().slice(this.catalogStart, this.catalogStart + 3), (t: Topic) => {
             Row({space: 10}) {
               Column({space: 6}) {
                 if (!t.requires.length) {
@@ -254,76 +410,137 @@ export struct PlanViews {
               Text(t.title).fontSize(15 * this.zoom).fontWeight(FontWeight.Bold).fontColor(accent(this.dark))
                 .width(157 * this.zoom).padding(15).borderRadius(13).backgroundColor(pale(this.dark))
                 .onClick(() => this.ws.go('知识点详情', t.id))
+              if (t.links?.length) {
+                Column({space: 6}) {
+                  ForEach(t.links || [], (link: TopicEdge) => {
+                    Text(link.kind + ' · ' + topicTitle(this.ws.space, link.target)).fontSize(14 * this.zoom)
+                      .fontColor(ink(this.dark)).backgroundColor(panel(this.dark)).borderRadius(12).padding(12)
+                      .onClick(() => this.ws.go('知识点详情', link.target))
+                  }, (link: TopicEdge) => link.kind + link.target)
+                }.width(168 * this.zoom)
+              }
             }
           }, (t: Topic) => t.id)
         }.alignItems(HorizontalAlign.Start)
       }.scrollable(ScrollDirection.Horizontal).width('100%').align(Alignment.Start)
         .gesture(PinchGesture().onActionStart(() => { this.anchorScale = this.zoom; })
           .onActionUpdate((e: GestureEvent) => { this.zoom = Math.max(0.8, Math.min(2, this.anchorScale * e.scale)); }))
+      this.CatalogPages(this.graphRows().length, 3)
     } else {
-      ForEach(this.graphRows(), (t: Topic, i: number) => {
-        if (i === 0 || this.graphRows()[i - 1].module !== t.module) {
+      ForEach(this.graphRows().slice(this.catalogStart, this.catalogStart + 5), (t: Topic, i: number) => {
+        if (i === 0 || this.graphRows()[this.catalogStart + i - 1].module !== t.module) {
           SectionTitle({title: t.module || '未分组', dark: this.dark})
         }
-        ItemRow({title: t.title, subtitle: (t.source ? '有资料' : '待补资料') + ' · ' + this.matching(t) + ' 道题' +
+        ItemRow({title: t.title, subtitle: this.sources(t) + ' · ' + this.matching(t) + ' 道题' +
           (t.skipped ? ' · 已跳过' : ''), dark: this.dark, value: this.metric(t.id), showIcon: false,
           onTap: () => this.ws.go('知识点详情', t.id)})
       }, (t: Topic) => this.display + t.id)
+      this.CatalogPages(this.graphRows().length, 4)
     }
-    if (!this.graphRows().length) {
+    if (this.display !== '覆盖检查' && !this.graphRows().length) {
       Hint({text: this.display === '薄弱点' ? '暂无待巩固的知识点。' : '还没有知识点，可手工添加或让 AI 根据资料拟稿。', dark: this.dark})
     }
   }
 
   @Builder
-  TopicDetail(t: Topic) {
-    LineText({text: t.module + ' · ' + t.minutes + ' 分钟 · ' + this.metric(t.id), dark: this.dark, tone: 'accent'})
-    Text(t.title).fontSize(25).fontColor(ink(this.dark)).fontWeight(FontWeight.Bold)
-    LineText({text: t.objective || '完成本节学习后，尝试不看资料独立解答相关练习。', dark: this.dark, tone: 'ink', scaleVp: 16})
-    ForEach(t.requires, (id: string) => {
-      ItemRow({title: '前置 · ' + topicTitle(this.ws.space, id), dark: this.dark, showIcon: false,
-        value: this.metric(id), onTap: () => this.ws.go('知识点详情', id)})
-    })
+  Excerpt(t: Topic) {
     if (this.sourceText(t)) {
       Column({space: 13}) {
         LineText({text: (t.source ? '指定资料 · ' : '关键词匹配 · ') + cite(this.ws.space, this.citation(t)),
           dark: this.dark, tone: 'accent'})
         ReviewText({content: this.sourceText(t), dark: this.dark, textSize: 17})
         Action({label: '定位原文', kind: 'soft', compact: true, dark: this.dark,
-          onTap: () => this.ws.go('阅读资料', chunkOf(this.ws.space, this.citation(t))?.source || '', this.citation(t))})
+          onTap: () => this.ws.go('阅读资料', chunkOf(this.ws.space, this.citation(t))?.source || '', this.citation(t), false, topicOffset(t, this.citation(t)))})
       }.padding(18).width('100%').alignItems(HorizontalAlign.Start).backgroundColor(panel(this.dark)).borderRadius(17)
     } else {
-      ItemRow({title: '补充学习资料', subtitle: '没有匹配的资料，可先按目标自行学习', dark: this.dark,
-        icon: $r('app.media.ic_book'), onTap: () => this.ws.go('添加资料')})
+      BankExamples({ws: this.ws, dark: this.dark, topic: t.id})
     }
-    if (this.task && !this.checked) {
-      Action({label: '确认完成本次学习 · ' + this.task.minutes + ' 分钟', dark: this.dark, tag: 'learned', onTap: () => {
-        const task = this.task;
-        if (task && this.ws.commit((s: Space) => markLearned(s, task), '已记录本次学习')) this.ws.pop();
-      }})
-    }
-    Row({space: 10}) {
-      Action({label: '写笔记', dark: this.dark, kind: 'soft', onTap: () => {
-        this.ws.pendingNote = newNote(t.id, this.citation(t)); this.ws.go('编辑笔记');
-      }}).layoutWeight(1)
-      Action({label: '问 AI 导师', dark: this.dark, kind: 'neutral',
-        onTap: () => this.ws.tutor('分步讲解', t.id, this.citation(t))}).layoutWeight(1)
-    }
-    if (this.matching(t)) {
-      Action({label: '专项练习 · ' + this.matching(t) + ' 题', dark: this.dark,
-        onTap: () => this.ws.compose('专项', '', t.id, this.matching(t))})
+  }
+
+  @Builder
+  TopicDetail(t: Topic) {
+    LineText({text: pathsOf(t).join('\n') + ' · ' + t.minutes + ' 分钟 · ' + this.metric(t.id),
+      dark: this.dark, tone: 'accent'})
+    Text(t.title).fontSize(25).fontColor(ink(this.dark)).fontWeight(FontWeight.Bold)
+    DropChoice({title: '查看', tag: 'topic-view', dark: this.dark, labels: this.detailSections, selected: this.detailIndex,
+      choose: (index: number) => { this.detailIndex = index; this.detailPage = 0; this.ws.jump(); }})
+    if (this.detailIndex === 0) {
+      Row({space: 10}) {
+        Action({label: '进入学习台', tag: 'open-topic-desk', kind: 'soft', dark: this.dark,
+          onTap: () => this.ws.go('学习台', t.id, t.id + '///' + (this.task?.id || ''))}).layoutWeight(1)
+        Action({label: '互动课堂', kind: 'soft', dark: this.dark, onTap: () => this.ws.go('互动课堂', t.id)}).layoutWeight(1)
+      }.width('100%')
+      LineText({text: t.objective || '完成本节学习后，尝试不看资料独立解答相关练习。', dark: this.dark, tone: 'ink', scaleVp: 16})
+      this.Excerpt(t)
+      PlanActions({ws: this.ws, dark: this.dark, topic: t.id, task: this.task?.id || ''})
+    } else if (this.detailIndex === 1) {
+      SectionTitle({title: '知识点档案', action: '调整', dark: this.dark,
+        onAction: () => this.ws.go('调整目标', 'map', t.id)})
+      LineText({text: '目标 v' + this.ws.space.versions.length + (this.plan?.goalVersion === current(this.ws.space).id ?
+        ' · 已确认' : ' · 待确认') + ' · ' + current(this.ws.space).origin, dark: this.dark})
+      if (traitLabel(t)) { LineText({text: traitLabel(t), dark: this.dark, tone: 'ink'}) }
+      if (t.skills?.length) { LineText({text: '技能 · ' + (t.skills || []).join('、'), dark: this.dark}) }
+      if (t.outlines?.length) { LineText({text: '大纲 · ' + (t.outlines || []).join('、'), dark: this.dark}) }
+      SectionTitle({title: '掌握证据', dark: this.dark})
+      ForEach(this.stats.filter((m: Mastery) => m.topic === t.id), (m: Mastery) => {
+        LineText({text: '自评 · ' + t.confidence + '\n独立作答 ' + m.samples + ' 次，正确 ' + m.right + ' 次。已独立答对 ' +
+          m.variants + ' 道不同题目，完成延迟复查 ' + m.delayed + ' 道。', dark: this.dark})
+      })
+      ForEach(this.references(t).slice(this.detailPage, this.detailPage + 4), (link: TopicEdge) => {
+        ItemRow({title: link.kind + ' · ' + topicTitle(this.ws.space, link.target), dark: this.dark, showIcon: false,
+          value: this.metric(link.target), onTap: () => this.ws.go('知识点详情', link.target)})
+      }, (link: TopicEdge) => link.kind + link.target)
+      this.DetailPages(this.references(t).length)
+    } else if (this.detailIndex === 2) {
+      this.Excerpt(t)
+      ForEach((t.extraSources || []).slice(this.detailPage, this.detailPage + 4), (key: string) => {
+        ItemRow({title: cite(this.ws.space, key), dark: this.dark, icon: $r('app.media.ic_book'),
+          onTap: () => this.ws.go('阅读资料', chunkOf(this.ws.space, key)?.source || '', key, false, topicOffset(t, key))})
+      }, (key: string) => key)
+      this.DetailPages(t.extraSources?.length || 0)
+      Action({label: '资料与笔记', kind: 'soft', dark: this.dark, onTap: () => this.ws.go('资料')})
     } else {
-      Action({label: '为本节补题', dark: this.dark, onTap: () => this.ws.go('题库建设', t.id)})
+      Row({space: 10}) {
+        Action({label: '写笔记', dark: this.dark, kind: 'soft', onTap: () => {
+          const note = newNote(t.id, this.citation(t));
+          if (note.citation) note.sourceOffset = topicOffset(t, note.citation);
+          this.ws.pendingNote = note;
+          this.ws.go('编辑笔记');
+        }}).layoutWeight(1)
+        Action({label: '问 AI 导师', dark: this.dark, kind: 'neutral',
+          onTap: () => this.ws.tutor('分步讲解', t.id, this.citation(t))}).layoutWeight(1)
+      }
+      ForEach(this.topicNotes(t).slice(this.detailPage, this.detailPage + 4), (note: Note) => {
+        ItemRow({title: note.title, subtitle: brief(note.body), dark: this.dark,
+          icon: $r('app.media.ic_book'), onTap: () => { if (note.title.startsWith('课堂 · ')) this.ws.go('互动课堂', t.id, note.id); else this.ws.go('编辑笔记', note.id); }})
+      }, (n: Note) => n.id)
+      if (!this.topicNotes(t).length) { LineText({text: '还没有本节笔记。可以先记下疑问，或从课堂保存内容。', dark: this.dark}) }
+      this.DetailPages(this.topicNotes(t).length)
     }
-    SectionTitle({title: '掌握证据', dark: this.dark})
-    ForEach(this.stats.filter((m: Mastery) => m.topic === t.id), (m: Mastery) => {
-      LineText({text: '自评 · ' + t.confidence + '\n独立作答 ' + m.samples + ' 次，正确 ' + m.right + ' 次。已独立答对 ' +
-        m.variants + ' 道不同题目，完成延迟复查 ' + m.delayed + ' 道。', dark: this.dark})
-    })
-    ForEach(this.ws.space.notes.filter((n: Note) => n.topic === t.id), (note: Note) => {
-      ItemRow({title: note.title, subtitle: brief(note.body), dark: this.dark,
-        icon: $r('app.media.ic_book'), onTap: () => this.ws.go('编辑笔记', note.id)})
-    }, (n: Note) => n.id)
+  }
+
+  private references(t: Topic): TopicEdge[] {
+    const links = (t.links || []).slice();
+    for (const id of t.requires) links.push({kind: '前置', target: id});
+    return links;
+  }
+
+  private topicNotes(t: Topic): Note[] {
+    return this.ws.space.notes.filter((n: Note) => belongsTo(t, n.topic));
+  }
+
+  @Builder
+  DetailPages(total: number) {
+    if (total > 4) {
+      DropChoice({title: '翻页', dark: this.dark, selected: Math.floor(this.detailPage / 4),
+        labels: this.detailLabels(total), choose: (i: number) => { this.detailPage = 4 * i; this.ws.jump(); }})
+    }
+  }
+
+  private detailLabels(total: number): string[] {
+    const labels: string[] = [];
+    for (let i = 0; i < total; i += 4) labels.push('第 ' + (i + 1) + ' 至 ' + Math.min(total, i + 4) + ' 项');
+    return labels;
   }
 
   build() {

@@ -1,8 +1,10 @@
 import { Question, StemImage } from '../model/Quiz';
 import { Draft, parsePaper, paperIssue } from '../model/PaperImport';
 import { questionIssue, questionName } from '../model/Validation';
-import { current, Edition, Paper, Space, Topic, TYPES, ORIGINS } from './Types';
+import { current, Chunk, TextLink, Edition, Paper, Space, Topic, TYPES, ORIGINS } from './Types';
 import { UserError, bytesOf, requireThat, uid, unique, copy, normalized } from './Common';
+import { recognizedForm, writtenLabel, writtenRule } from './ExtendedQuestion';
+import { resolveIds, topicAliases } from './TopicMap';
 
 export interface ImportCheck {
   draft: Draft;
@@ -13,6 +15,9 @@ export interface ImportCheck {
 }
 
 export interface QuestionInfo {
+  support?: TextLink;
+  sourceOffset?: number;
+  example?: string;
   topics: string[];
   level: number;
   origin: string;
@@ -63,12 +68,18 @@ export function identity(q: Question): string {
 }
 
 function answerId(q: Question): string {
-  return q.answer.slice().sort().join('') + '|' + normalized(q.reference || '');
+  const w = q.written;
+  return q.answer.slice().sort().join('') + '|' + normalized(q.reference || '') +
+    (w ? JSON.stringify([w.form, w.unit, w.tolerance, w.digits]) : '');
 }
 
 export function questionMeta(q: Edition): QuestionInfo {
-  return { topics: q.topics.slice(), level: q.level, origin: q.origin, citation: q.citation,
+  const meta: QuestionInfo = { topics: q.topics.slice(), level: q.level, origin: q.origin, citation: q.citation,
     verified: q.verified, model: q.model };
+  if (q.sourceOffset) meta.sourceOffset = q.sourceOffset;
+  if (q.support) meta.support = copy(q.support);
+  if (q.example) meta.example = q.example;
+  return meta;
 }
 
 export function newPaper(s: Space, name: string, chapter: string = ''): Paper {
@@ -97,6 +108,15 @@ function append(s: Space, paper: Paper, q: Question, metadata: QuestionInfo, old
     topics: unique(metadata.topics), level: metadata.level, origin: metadata.origin, citation: metadata.citation,
     model: metadata.model, verified: metadata.verified, created: Date.now()
   };
+  if (q.written) edition.written = copy(q.written);
+  if (metadata.citation && metadata.sourceOffset) edition.sourceOffset = metadata.sourceOffset;
+  if (metadata.support && metadata.citation) {
+    const ref = metadata.support;
+    requireThat(ref.id !== metadata.citation && s.chunks.some((c: Chunk) => c.id === ref.id &&
+      Number.isInteger(ref.offset) && ref.offset >= 0 && !!c.text.slice(ref.offset).trim()), '补充依据已失效，请核对引用。');
+    edition.support = copy(ref);
+  }
+  if (metadata.example) edition.example = metadata.example;
   if (old) paper.keys[paper.keys.indexOf(old.key)] = edition.key;
   else paper.keys.push(edition.key);
   s.questions.push(edition);
@@ -176,7 +196,8 @@ function csvDraft(input: string, filename: string): Draft {
       return row[index < 0 && cn ? header.indexOf(cn) : index] || '';
     };
     const label = get('type', '题型').replace(/题$/, '');
-    const type = TYPES.find((v: string) => v === label || questionName(v) === label) || '';
+    const form = recognizedForm(label);
+    const type = form ? 'short' : TYPES.find((v: string) => v === label || questionName(v) === label) || '';
     requireThat(!!type, 'CSV 第 ' + (i + 1) + ' 行题型不正确。');
     const options: string[] = [];
     for (let j = 0; j < 26; j++) {
@@ -192,9 +213,19 @@ function csvDraft(input: string, filename: string): Draft {
       if (['错', '错误', 'F', '×'].includes(answer)) answer = 'B';
     }
     const written = type === 'fill' || type === 'short';
-    result.push({ id: get('id') || 'q' + i, stem: get('stem', '题干'), type: type, options: options,
+    const question: Question = { id: get('id') || 'q' + i, stem: get('stem', '题干'), type: type, options: options,
       answer: written ? [] : answer.replace(/[,，、;；\s]/g, '').toUpperCase().split(''),
-      reference: written ? get('reference', '参考答案') || answer : '', analysis: get('analysis', '解析') });
+      reference: written ? get('reference', '参考答案') || answer : '', analysis: get('analysis', '解析') };
+    if (form) {
+      const rule = writtenRule(form);
+      rule.unit = get('unit', '单位');
+      rule.tolerance = get('tolerance', '绝对容差') || get('容差');
+      rule.digits = Number(get('digits', '有效数字') || 0);
+      question.written = rule;
+    }
+    const origin = get('origin', '来源');
+    if (['AI 原创', 'AI 变式'].includes(origin)) question.aiOrigin = origin;
+    result.push(question);
   }
   const draft: Draft = { title: filename.replace(/\.csv$/i, '') || '导入的练习', desc: '', sectionType: 'other', questions: result };
   return parsePaper(JSON.stringify(draft));
@@ -237,7 +268,14 @@ export function importPaper(s: Space, draft: Draft, metadata: QuestionInfo, chap
   const scan = checkImport(s, draft);
   requireThat(scan.accepted.length > 0, '没有新的题目，原题和历史分数均未改动。');
   const p = newPaper(s, draft.title, chapter);
-  scan.accepted.forEach((q: Question) => append(s, p, q, metadata));
+  scan.accepted.forEach((q: Question) => {
+    if (q.aiOrigin === 'AI 原创' || q.aiOrigin === 'AI 变式') {
+      const generated = copy(metadata);
+      generated.origin = q.aiOrigin;
+      generated.verified = false;
+      append(s, p, q, generated);
+    } else append(s, p, q, metadata);
+  });
   return p;
 }
 
@@ -251,13 +289,14 @@ export function exportPaper(s: Space, paper: Paper, markdown: boolean, filter: s
     const result: Draft = { title: paper.name, desc: paper.chapter, sectionType: 'other',
       questions: questions.map((q: Edition): Question => {
         return { id: q.id, stem: q.stem, options: q.options, answer: q.answer, type: q.type,
-          analysis: q.analysis, reference: q.reference, answerSource: q.answerSource };
+          analysis: q.analysis, reference: q.reference, answerSource: q.answerSource, written: q.written,
+          aiOrigin: q.origin.startsWith('AI ') ? q.origin : undefined };
       }) };
     return JSON.stringify(result, null, 2);
   }
   let text = '# ' + paper.name + '\n';
   questions.forEach((q: Edition, i: number) => {
-    text += '\n### ' + (i + 1) + '. [' + questionName(q.type) + '题]\n**题干**：' + q.stem + '\n';
+    text += '\n### ' + (i + 1) + '. [' + writtenLabel(q) + '题]\n**题干**：' + q.stem + '\n';
     if (q.type === 'judge') {
       requireThat(q.options.join('|') === '正确|错误', '自定义判断选项请用 JSON 格式导出。');
       text += '**答案**：' + (q.answer[0] === 'A' ? '正确' : '错误') + '\n';
@@ -266,7 +305,12 @@ export function exportPaper(s: Space, paper: Paper, markdown: boolean, filter: s
       text += '**答案**：' + (q.reference && !q.answer.length ? q.reference : q.answer.join('、')) + '\n';
     }
     if (q.analysis) text += '**解析**：' + q.analysis + '\n';
-    if (q.answerSource === 'student_reference') text += '**来源**：学生作答\n';
+    if (q.written?.unit) text += '**单位**：' + q.written.unit + '\n';
+    if (q.written?.tolerance) text += '**绝对容差**：' + q.written.tolerance + '\n';
+    if (q.written?.digits) text += '**有效数字**：' + q.written.digits + '\n';
+    const source = [q.origin.startsWith('AI ') ? q.origin : '', q.answerSource === 'student_reference' ? '学生作答' : '']
+      .filter((v: string) => !!v).join(' · ');
+    if (source) text += '**来源**：' + source + '\n';
   });
   return text;
 }
@@ -278,35 +322,41 @@ export interface Coverage {
   gap: number;
   byLevel: number[];
   byType: number[];
+  cells: number[];
   sources: number;
 }
 
 export function coverage(s: Space): Coverage[] {
+  const aliases = topicAliases(current(s).topics);
   const excluded = new Set<string>(s.excluded);
   const rows = new Map<string, Coverage>();
   const sources = new Map<string, Set<string>>();
   for (const t of current(s).topics) {
     const row: Coverage = { topic: t, ready: 0, pending: 0, gap: t.target, byLevel: [0, 0, 0],
-      byType: TYPES.map(() => 0), sources: 0 };
+      byType: TYPES.map(() => 0), cells: new Array<number>(TYPES.length * 3).fill(0), sources: 0 };
     rows.set(t.id, row);
-    sources.set(t.id, new Set<string>(t.source ? [t.source] : []));
+    sources.set(t.id, new Set<string>((t.source ? [t.source] : []).concat(t.extraSources || [])));
   }
   for (const q of currentQuestions(s)) {
     const ready = q.verified && !excluded.has(q.key);
     const type = TYPES.indexOf(q.type);
-    for (const id of q.topics) {
+    for (const id of resolveIds(q.topics, aliases)) {
       const row = rows.get(id);
       if (!row) continue;
       if (q.citation) sources.get(id)?.add(q.citation);
+      if (q.support) sources.get(id)?.add(q.support.id);
       if (ready) {
         row.ready++;
         row.byLevel[q.level - 1]++;
         row.byType[type]++;
+        row.cells[type * 3 + q.level - 1]++;
       } else row.pending++;
     }
   }
   rows.forEach((row: Coverage, id: string) => {
-    row.gap = Math.max(0, row.topic.target - row.ready);
+    const minimumGap = (row.topic.minima || []).reduce((n: number, minimum: number, i: number) =>
+      n + Math.max(0, minimum - row.cells[i]), 0);
+    row.gap = Math.max(minimumGap, row.topic.target - row.ready);
     row.sources = sources.get(id)?.size || 0;
   });
   return Array.from(rows.values());

@@ -6,7 +6,7 @@ export const GOAL_TYPES: string[] = ['课程学习', '升学', '资格考试', '
 export const MODES: string[] = ['刷题', '背题', '诊断', '模拟'];
 export const TYPES: string[] = ['single', 'multiple', 'judge', 'fill', 'short'];
 export const DIFFICULTY: string[] = ['基础', '进阶', '挑战'];
-export const ORIGINS: string[] = ['本地导入', '自主编写', 'AI 原创', 'AI 变式', '示例', '资料提取'];
+export const ORIGINS: string[] = ['本地导入', '自主编写', 'AI 原创', 'AI 变式', '示例', '资料提取', '远端题库'];
 export const STATES: string[] = ['草稿', '学习中', '已暂停', '已归档'];
 export const REASONS: string[] = ['概念不清', '计算有误', '记忆混淆', '审题疏漏', '方法不熟', '时间不足', '需要资料'];
 
@@ -31,6 +31,11 @@ export interface Goal {
   verified: string;
 }
 
+export interface TopicEdge {
+  kind: string;
+  target: string;
+}
+
 export interface Topic {
   id: string;
   title: string;
@@ -44,9 +49,23 @@ export interface Topic {
   skipped: boolean;
   source: string;
   target: number;
+  minima?: number[];
+  area?: string;
+  chapters?: string[];
+  skills?: string[];
+  concept?: string;
+  level?: number;
+  assessment?: string;
+  outlines?: string[];
+  links?: TopicEdge[];
+  aliasIds?: string[];
+  extraSources?: string[];
+  extraOffsets?: number[];
+  sourceOffset?: number;
 }
 
 export interface GoalVersion {
+  guideStep?: number;
   id: string;
   goal: Goal;
   topics: Topic[];
@@ -65,7 +84,19 @@ export interface Task {
   count: number;
 }
 
+export const ROUTINES: string[] = ['灵活推荐', '每周巩固', '定期模拟'];
+
+export interface CheckIn {
+  date: string;
+  kind: string;
+  minutes: number;
+  topic: string;
+}
+
 export interface Plan {
+  stages?: string[];
+  routine?: string;
+  checkins?: CheckIn[];
   id: string;
   goalVersion: string;
   created: number;
@@ -90,9 +121,14 @@ export interface Activity {
 }
 
 export interface Paper {
+  remoteCode?: string;
+  remoteVersion?: string;
   id: string;
   name: string;
   chapter: string;
+  semester?: string;
+  major?: string;
+  section?: string;
   keys: string[];
   created: number;
   updated: number;
@@ -100,7 +136,10 @@ export interface Paper {
 }
 
 // An edition is immutable once used. A paper points to current keys, a session to frozen keys.
+export interface TextLink { id: string; offset: number; }
+
 export interface Edition extends Question {
+  support?: TextLink;
   key: string;
   revision: number;
   paper: string;
@@ -110,6 +149,8 @@ export interface Edition extends Question {
   origin: string;
   model: string;
   citation: string;
+  sourceOffset?: number;
+  example?: string;
   verified: boolean;
   created: number;
 }
@@ -133,6 +174,10 @@ export interface ResponseItem {
 }
 
 export interface Session {
+  // Explicitly linked free practice. Only this subset can advance the chosen plan task.
+  planKeys?: string[];
+  // Same order as planKeys, only needed when the user links a mixed paper to several tasks.
+  planTasks?: string[];
   id: string;
   title: string;
   mode: string;
@@ -156,6 +201,7 @@ export interface Source {
   tag: string;
   archived: boolean;
   warnings: string[];
+  acquired?: string;
 }
 
 export interface Chunk {
@@ -164,9 +210,33 @@ export interface Chunk {
   page: number;
   section: string;
   text: string;
+  hash?: string;
+  revised?: boolean;
+}
+
+export interface PeerMark {
+  target: string;
+  label: string;
+  model: string;
+  time: number;
+  same: boolean;
+  status: string;
+  reason: string;
+  revision: string;
+  answer: string;
+}
+
+export interface NoteSource {
+  turn: number;
+  citation: string;
+  offset: number;
 }
 
 export interface Note {
+  support?: TextLink;
+  trace?: NoteSource[];
+  peer?: PeerMark[];
+  sourceOffset?: number;
   id: string;
   topic: string;
   key: string;
@@ -174,12 +244,15 @@ export interface Note {
   title: string;
   body: string;
   card: boolean;
+  ink?: string;
+  cloze?: boolean;
   due: string;
   interval: number;
   changed: number;
 }
 
 export interface ChatTurn {
+  sourceOffset?: number;
   id: string;
   thread: string;
   topic: string;
@@ -191,7 +264,17 @@ export interface ChatTurn {
   time: number;
 }
 
+export const DRILL_STYLES: string[] = ['基础回忆', '辨析条件', '分步推理', '迁移应用'];
+
 export interface Batch {
+  support?: TextLink;
+  drill?: string;
+  outputs?: string[];
+  lesson?: string;
+  lessonChanged?: number;
+  extraCitations?: string[];
+  offsets?: number[];
+  example?: string;
   id: string;
   topic: string;
   citation: string;
@@ -204,6 +287,7 @@ export interface Batch {
 }
 
 export interface Job {
+  peer?: PeerMark[];
   id: string;
   title: string;
   kind: string;
@@ -226,6 +310,7 @@ export interface Usage {
   output: number;
   ms: number;
   outcome: string;
+  estimate?: string;
 }
 
 export interface SpaceHeader {
@@ -259,13 +344,15 @@ export interface Preferences {
   motion: boolean;
   instant: boolean;
   advance: boolean;
+  delayMs: number;
+  comments: boolean;
   dailySize: number;
   ink: string;
   profile: string;
 }
 
 export function preferences(): Preferences {
-  return { active: '', theme: '跟随系统', motion: true, instant: true, advance: false, dailySize: 10, ink: '', profile: '' };
+  return { active: '', theme: '跟随系统', motion: true, instant: true, advance: false, delayMs: 500, comments: true, dailySize: 10, ink: '', profile: '' };
 }
 
 export function newGoal(title: string = ''): Goal {
@@ -297,6 +384,8 @@ export function activePlan(s: Space): Plan | undefined {
 
 export function topicTitle(s: Space, id: string): string {
   if (!id) return '未关联';
+  const merged = current(s).topics.find((t: Topic) => t.aliasIds?.includes(id));
+  if (merged) return merged.title;
   for (let i = s.versions.length - 1; i >= 0; i--) {
     const topic = s.versions[i].topics.find((t: Topic) => t.id === id);
     if (topic) return topic.title;

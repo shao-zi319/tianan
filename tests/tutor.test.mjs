@@ -77,3 +77,47 @@ test('仅选定的原文和主动勾选的最近两轮进入请求，换空间�
   assert.throws(()=>tutorRequest(other,input),/失效/)
   assert.equal(sessionsMatching(other,'').length,0)
 })
+
+test('手写页只在本题已提交且明确同意后发送，评阅可被更正', async()=>{
+  const {acceptReview,reviewMark} = await import(root+'Tutor.ets')
+  const {requestBody} = await import(root+'Protocol.ets')
+  const {recordRating} = await import(root+'Practice.ets')
+  const {s,q,r,input}=setup()
+  const ink='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  r.items[0].ink=ink
+  s.versions[0].goal.preference='先举例'
+  Object.assign(input,{mode:'评阅作答',key:q.key,session:r.id,answer:'我的过程'})
+  assert.throws(()=>tutorRequest(s,input))
+  finish(s,r)
+  const p={limit:1000,context:8192,model:'sample'}
+  const raw=requestBody(p,tutorRequest(s,input))
+  assert.ok(!raw.includes(ink) && !raw.includes('先举例'))
+  Object.assign(input,{withInk:true, preferences:true})
+  const visible=JSON.parse(requestBody(p,tutorRequest(s,input)))
+  const parts=visible.messages.at(-1).content
+  assert.equal(JSON.parse(parts[0].text).preference,'先举例')
+  assert.equal(parts[1].image_url.url,ink)
+  assert.throws(()=>requestBody(p,{...tutorRequest(s,input),ink:'https://invalid.invalid/image'}))
+  const turn = appendReply(s,input,'有遗漏。\n建议判定：部分正确','mock')
+  assert.equal(score(r).graded,0)
+  assert.equal(reviewMark('建议判定：正确\n建议判定：错误'),'')
+  assert.equal(reviewMark('建议判定：待核对'),'')
+  assert.equal(reviewMark('建议判定：错误\n还有其他文字'),'')
+  acceptReview(s,r.id,turn)
+  assert.equal(score(r).points,0.5)
+  assert.equal(s.activity.at(-1).kind,'采纳评阅')
+  recordRating(s,r,0,'正确')
+  assert.equal(score(r).points,1)
+  assert.equal(s.activity.at(-1).kind,'自评')
+  assert.ok(r.items[0].advice.includes('遗漏'))
+})
+test('背题讲解允许带答案，但提示永不带图片和答案',()=>{
+  const {s,q,r,input}=setup()
+  r.items[0].assisted=true
+  Object.assign(input,{mode:'答后讲解',key:q.key,session:r.id})
+  assert.ok(JSON.parse(tutorRequest(s,input).messages.at(-1).content).question.reference)
+  input.mode='只给提示'
+  input.withInk=true
+  assert.equal(tutorRequest(s,input).ink,undefined)
+  assert.equal(JSON.parse(tutorRequest(s,input).messages.at(-1).content).question.reference,'')
+})

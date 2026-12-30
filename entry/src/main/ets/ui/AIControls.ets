@@ -12,23 +12,29 @@ export struct ModelChoice {
   @Prop dark: boolean = false;
   @Prop kind: string = '';
 
+  private settings(): void {
+    this.getUIContext().getFocusController().clearFocus();
+    // A normal push lets Workspace keep the caller's draft for this return only.
+    this.ws.go('模型设置');
+  }
+
   @Builder
   Current(p: ModelProfile) {
     ItemRow({title: p.label + ' · ' + p.model, subtitle: hostLabel(p.endpoint) + ' · 今日剩余 ' + remaining(p) + ' 次',
-      icon: $r('app.media.ic_settings'), dark: this.dark, value: '设置', onTap: () => this.ws.go('模型设置')})
+      icon: $r('app.media.ic_settings'), dark: this.dark, value: '设置', onTap: () => this.settings()})
   }
 
   build() {
     Column({space: 9}) {
       if (this.ws.models.paused) {
         ItemRow({title: '所有模型请求已暂停', subtitle: '本地记录仍可使用。可在模型设置中恢复。', dark: this.dark,
-          icon: $r('app.media.ic_settings'), value: '设置', onTap: () => this.ws.go('模型设置')})
+          icon: $r('app.media.ic_settings'), value: '设置', onTap: () => this.settings()})
       } else if (provider(this.ws.models, this.kind)) {
         ForEach(this.ws.models.profiles.filter((p: ModelProfile) => p.id === provider(this.ws.models, this.kind)?.id),
           (p: ModelProfile) => { this.Current(p) }, (p: ModelProfile) => JSON.stringify(p))
       } else {
         ItemRow({title: '设置模型连接', subtitle: '需要自带兼容 API。其余学习功能可在本机使用。', dark: this.dark,
-          icon: $r('app.media.ic_settings'), onTap: () => this.ws.go('模型设置')})
+          icon: $r('app.media.ic_settings'), onTap: () => this.settings()})
       }
     }.width('100%')
   }
@@ -43,7 +49,7 @@ export struct SourceChoice {
   @Prop localLink: boolean = false;
   @State expanded: boolean = false;
   @State query: string = '';
-  @State showCount: number = 8;
+  @State showCount: number = 3;
   @State previewAll: boolean = false;
   change: (id: string) => void = () => {};
 
@@ -75,15 +81,16 @@ export struct SourceChoice {
       }
       if (this.expanded) {
         Field({hint: '在本机资料中搜索', value: this.query, dark: this.dark,
-          edit: (v: string) => { this.query = v; this.showCount = 8; }})
+          edit: (v: string) => { this.query = v; this.showCount = 3; }})
         if (!this.rows().length) { Hint({text: '没有匹配片段，请先添加资料或更换关键词。', dark: this.dark}) }
-        ForEach(this.rows().slice(0, this.showCount), (c: Chunk) => {
+        ForEach(this.rows().slice(this.showCount - 3, this.showCount), (c: Chunk) => {
           ItemRow({title: brief(c.text, 98), subtitle: cite(this.ws.space, c.id), dark: this.dark, showIcon: false, onTap: () => {
             this.expanded = false; this.previewAll = false; this.change(c.id);
           }})
         }, (c: Chunk) => c.id)
-        if (this.rows().length > this.showCount) {
-          Action({label: '加载更多片段', kind: 'text', dark: this.dark, onTap: () => { this.showCount += 15; }})
+        if (this.rows().length > this.showCount || this.showCount > 3) {
+          Action({label: this.rows().length > this.showCount ? '下一组片段' : '回到第一组', kind: 'text', dark: this.dark,
+            onTap: () => { this.showCount = this.rows().length > this.showCount ? this.showCount + 3 : 3; }})
         }
       }
     }.width('100%').alignItems(HorizontalAlign.Start)
@@ -121,7 +128,9 @@ export struct PreviewData {
       Action({label: this.expanded ? '收起请求正文' : '查看将发送的完整正文', dark: this.dark, kind: 'neutral',
         onTap: () => { this.expanded = !this.expanded; this.cursor = 0; }})
       if (this.expanded && this.requests.length) {
-        this.Request(this.requests[Math.min(this.cursor, this.requests.length - 1)])
+        ForEach([Math.min(this.cursor, this.requests.length - 1)], (i: number) => {
+          this.Request(this.requests[i])
+        }, (i: number) => i + '/' + this.requests.length)
       }
     }.width('100%')
   }

@@ -1,7 +1,9 @@
+import { numericVerdict } from './ExtendedQuestion';
 import { Question, objective, toggle } from '../model/Quiz';
 import { blankCount, credit, fillSummary, resolved, submissionState } from '../model/Feedback';
 import { Edition, Session, ResponseItem, Space, MODES, Topic, Activity, Task, Plan, current } from './Types';
 import { editionOf, available } from './Bank';
+import { topicAliases, resolveIds } from './TopicMap';
 import { dateKey, uid, plusDays, requireThat, UserError, proportion } from './Common';
 
 export interface Evidence {
@@ -65,7 +67,7 @@ export function sessionOf(s: Space, id: string): Session {
 }
 
 export function createSession(s: Space, rows: Edition[], title: string, mode: string, instant: boolean,
-  task: string = '', limit: number = 0, now: number = Date.now()): Session {
+  task: string = '', limit: number = 0, now: number = Date.now(), answersSeen: boolean = false): Session {
   requireThat(rows.length > 0 && rows.length <= 500 && MODES.includes(mode), '请选择 1 至 500 道可以练习的题目。');
   requireThat(mode !== '模拟' || (Number.isInteger(limit) && limit >= 1 && limit <= 480), '模拟时间应为 1 至 480 分钟。');
   const allowed = new Set<string>(available(s).map((q: Edition) => q.key));
@@ -76,7 +78,7 @@ export function createSession(s: Space, rows: Edition[], title: string, mode: st
     const blanks: string[] = [];
     for (let i = 0; i < blankCount(q); i++) blanks.push('');
     return { key: q.key, picked: [], blanks: blanks, text: '', ink: '', seen: false,
-      assisted: mode === '背题', checked: false, self: '', verdict: '', at: 0, date: '', seconds: 0,
+      assisted: answersSeen || mode === '背题', checked: false, self: '', verdict: '', at: 0, date: '', seconds: 0,
       reason: '', advice: '' };
   });
   items[0].seen = true;
@@ -106,6 +108,10 @@ export function verdict(q: Question, item: ResponseItem): string {
     if (item.self === '正确') return 'right';
     if (item.self === '部分正确') return 'partial';
     if (item.self === '错误') return 'wrong';
+    if (item.text.trim()) {
+      const grade = numericVerdict(q, item.text);
+      if (grade) return grade;
+    }
     return 'self';
   }
   return submissionState(q, item.picked, item.text, item.self, item.blanks, !!item.ink);
@@ -178,22 +184,42 @@ function include(map: Map<string, Set<string>>, id: string, question: string): v
 }
 
 // Track attempted logical questions, not the number of submitted papers. Revisions and retries count once.
-export function practiceProgress(s: Space): PracticeProgress {
+export function practiceProgress(s: Space, topics: Topic[] = current(s).topics): PracticeProgress {
+  const aliases = topicAliases(topics);
+  const historical = new Map<string, Map<string, string>>();
   const progress: PracticeProgress = { tasks: new Map<string, Task>(), byTask: new Map<string, Set<string>>(),
     byTopic: new Map<string, Set<string>>() };
   const questions = new Map<string, Edition>();
   s.questions.forEach((q: Edition) => questions.set(q.key, q));
-  s.plans.forEach((p: Plan) => p.tasks.forEach((t: Task) => progress.tasks.set(t.id, t)));
+  const maps = new Map<string, Map<string, string>>();
+  for (const version of s.versions) {
+    const links = topicAliases(version.topics);
+    if (links.size) maps.set(version.id, links);
+  }
+  for (const p of s.plans) {
+    const links = maps.get(p.goalVersion);
+    for (const t of p.tasks) {
+      progress.tasks.set(t.id, t);
+      if (links && t.kind === '练习') historical.set(t.id, links);
+    }
+  }
   for (const r of s.sessions) {
     if (!r.finished || !r.task || r.mode === '背题') continue;
-    const task = progress.tasks.get(r.task);
-    if (!task || task.kind !== '练习') continue;
+    const linked = new Map<string, string>();
+    if (r.planKeys) {
+      r.planKeys.forEach((key: string, i: number) => linked.set(key, r.planTasks?.[i] || r.task));
+    }
     for (const a of r.items) {
       if (!answered(a)) continue;
+      const task = progress.tasks.get(r.planKeys ? linked.get(a.key) || '' : r.task);
+      if (!task || task.kind !== '练习') continue;
       const q = questions.get(a.key);
-      if (!q || !q.topics.includes(task.topic)) continue;
-      include(progress.byTask, r.task, q.id);
-      include(progress.byTopic, task.topic, q.id);
+      if (!q) continue;
+      const old = historical.get(task.id);
+      const owner = q.topics.find((id: string) => (old?.get(id) || id) === task.topic);
+      if (!owner) continue;
+      include(progress.byTask, task.id, q.id);
+      include(progress.byTopic, aliases.get(owner) || owner, q.id);
     }
   }
   return progress;
@@ -258,7 +284,9 @@ function nextEvidence(a: ResponseItem, previous?: Evidence): Evidence {
     e.interval = 0;
     e.delayed = false;
     e.lastIndependent = '';
-    e.due = a.date;
+    // One correction now, then rest the item until tomorrow if it is still wrong.
+    // The active mistakes list remains available for additional voluntary retries.
+    e.due = e.wrong && e.last === a.date ? plusDays(a.date, 1) : a.date;
     e.wrong = true;
   } else {
     e.wrong = false;
@@ -280,9 +308,11 @@ function nextEvidence(a: ResponseItem, previous?: Evidence): Evidence {
 }
 
 // Derived exclusively from frozen attempts. Recitation, ungraded answers and edited editions cannot earn evidence.
-export function evidence(s: Space): Map<string, Evidence> {
+export function evidence(s: Space, reviewed?: Map<string, number>): Map<string, Evidence> {
   const log: ResponseItem[] = [];
-  for (const r of s.sessions) {
+  // New sessions are unshifted. For ties in the same millisecond, replay oldest first.
+  for (let i = s.sessions.length - 1; i >= 0; i--) {
+    const r = s.sessions[i];
     if (r.mode === '背题') continue;
     for (const item of r.items) {
       if (item.at && item.verdict && item.verdict !== 'self') log.push(item);
@@ -290,21 +320,28 @@ export function evidence(s: Space): Map<string, Evidence> {
   }
   log.sort((a: ResponseItem, b: ResponseItem) => a.at - b.at);
   const index = new Map<string, Evidence>();
-  log.forEach((item: ResponseItem) => index.set(item.key, nextEvidence(item, index.get(item.key))));
+  for (const item of log) {
+    const previous = index.get(item.key);
+    if (reviewed && previous && previous.due <= item.date && answered(item)) {
+      reviewed.set(item.date, (reviewed.get(item.date) || 0) + 1);
+    }
+    index.set(item.key, nextEvidence(item, previous));
+  }
   return index;
 }
 
-export function summarize(s: Space, day: string = dateKey()): Mastery[] {
+export function summarize(s: Space, day: string = dateKey(), topics: Topic[] = current(s).topics): Mastery[] {
+  const aliases = topicAliases(topics);
   const index = evidence(s);
   const rows = new Map<string, Mastery>();
-  for (const topic of current(s).topics) {
+  for (const topic of topics) {
     const m: Mastery = { topic: topic.id, label: '未诊断', samples: 0, right: 0, variants: 0,
       assisted: 0, due: 0, wrong: 0, delayed: 0 };
     rows.set(topic.id, m);
   }
   for (const q of available(s)) {
     if (q.topics.length !== 1) continue;
-    const m = rows.get(q.topics[0]);
+    const m = rows.get(aliases.get(q.topics[0]) || q.topics[0]);
     const ev = index.get(q.key);
     if (!ev || !m) continue;
     m.samples += ev.samples;
@@ -327,11 +364,13 @@ export function summarize(s: Space, day: string = dateKey()): Mastery[] {
 }
 
 export function candidates(s: Space, filter: Selection, day: string = dateKey(), diagnose: boolean = false): Edition[] {
+  const aliases = topicAliases(current(s).topics);
+  const selectedTopic = aliases.get(filter.topic) || filter.topic;
   const index = evidence(s);
   const favorites = new Set<string>(s.favorites);
   const chosen = new Set<string>(filter.selected);
   const rows = available(s, filter.paper).filter((q: Edition) => {
-    if (filter.topic && !q.topics.includes(filter.topic)) return false;
+    if (selectedTopic && !q.topics.some((id: string) => (aliases.get(id) || id) === selectedTopic)) return false;
     if (filter.level && filter.level !== q.level) return false;
     if (filter.types.length && !filter.types.includes(q.type)) return false;
     if (chosen.size && !chosen.has(q.key)) return false;
@@ -348,9 +387,9 @@ export function candidates(s: Space, filter: Selection, day: string = dateKey(),
   const rank = (q: Edition): number => {
     const e = index.get(q.key);
     let value = e && e.due <= day ? 1000 : !e ? 100 : 0;
-    if (q.topics.some((id: string) => filter.focus.includes(id))) value += 300;
+    if (q.topics.some((id: string) => filter.focus.includes(aliases.get(id) || id))) value += 300;
     if (e?.wrong) value += 50;
-    return value + (priority.get(q.topics[0]) || 0) * 5;
+    return value + (priority.get(aliases.get(q.topics[0]) || q.topics[0]) || 0) * 5;
   };
   rows.sort((a: Edition, b: Edition) => rank(b) - rank(a) ||
     (index.get(a.key)?.lastTime || 0) - (index.get(b.key)?.lastTime || 0));
@@ -359,8 +398,9 @@ export function candidates(s: Space, filter: Selection, day: string = dateKey(),
   const initial: Edition[] = [];
   const later: Edition[] = [];
   rows.forEach((q: Edition) => {
-    if (q.topics.some((id: string) => !sampled.has(id))) {
-      q.topics.forEach((id: string) => sampled.add(id));
+    const ids = resolveIds(q.topics, aliases);
+    if (ids.some((id: string) => !sampled.has(id))) {
+      ids.forEach((id: string) => sampled.add(id));
       initial.push(q);
     }
     else later.push(q);

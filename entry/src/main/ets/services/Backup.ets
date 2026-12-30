@@ -1,4 +1,5 @@
 import { saveArchive, openArchive } from './ArchiveFiles';
+import { checkPassword, MAX_ENCRYPTED, sealBackup, unsealBackup } from './EncryptedBackup';
 import { recoverJobs } from '../domain/Jobs';
 import { util } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
@@ -8,7 +9,7 @@ import { dateKey, bytesOf, requireThat, uid, copy, operationError } from '../dom
 import { AssetEntry, FileRecord, Payload, Envelope, parsePackage, parsePayload, expectedFiles, PACKAGE_FORMAT,
   MAX_BACKUP, MAX_ASSETS } from '../domain/Integrity';
 import { checkRoom, context, blobPath, storeBlob, imageInfo, selectFiles, loadBytes,
-  encode, decode, saveText, sha256, MIB } from './Files';
+  encode, decode, saveBytes, saveText, sha256, MIB } from './Files';
 
 // The backup only accepts a learning space. No settings object, asset-store alias, or provider secret is serialized.
 export async function backupText(s: Space): Promise<string> {
@@ -16,7 +17,7 @@ export async function backupText(s: Space): Promise<string> {
   const manifest = expectedFiles(space);
   let size = 0;
   manifest.forEach((n: number) => { size += n; });
-  requireThat(size <= MAX_ASSETS, '附件合计超过 32 MiB，请关闭兼容 JSON 格式后导出。');
+  requireThat(size <= MAX_ASSETS, '附件合计超过 32 MiB，可改用普通 .tianan 格式，注意该格式未加密。');
   const files: FileRecord[] = [];
   const encoder = new util.Base64Helper();
   for (const digest of Array.from(manifest.keys())) {
@@ -28,12 +29,18 @@ export async function backupText(s: Space): Promise<string> {
   const text = JSON.stringify(payload);
   parsePayload(text);
   const envelope: Envelope = { format: PACKAGE_FORMAT, schema: SCHEMA, sha256: await sha256(encode(text).buffer as ArrayBuffer), payload: text };
-  const result = JSON.stringify(envelope);
-  requireThat(bytesOf(result) <= MAX_BACKUP, 'JSON 备份超过 64 MiB，请关闭兼容 JSON 格式后导出。');
+  // A literal replacement character in a note must not be mistaken for a UTF-8 decoding failure.
+  const result = JSON.stringify(envelope).replace(/\uFFFD/g, '\\uFFFD');
+  requireThat(bytesOf(result) <= MAX_BACKUP, 'JSON 备份超过 64 MiB，可改用普通 .tianan 格式，注意该格式未加密。');
   return result;
 }
 
-export async function exportBackup(s: Space, legacy: boolean = false): Promise<boolean> {
+export async function exportBackup(s: Space, legacy: boolean = false, password?: string): Promise<boolean> {
+  if (password !== undefined) {
+    checkPassword(password);
+    const encrypted = await sealBackup(await backupText(s), password);
+    return saveBytes('题岸-' + dateKey() + '.tiananx', encrypted);
+  }
   if (!legacy) return saveArchive(s);
   return saveText(s.title + '-' + dateKey() + '.tianan.json', await backupText(s));
 }
@@ -61,6 +68,12 @@ async function checkPicture(asset: StemImage | undefined, bytes: ArrayBuffer): P
 
 async function checkInk(space: Space): Promise<void> {
   const decoder = new util.Base64Helper();
+  for (const note of space.notes) {
+    if (!note.ink) continue;
+    const bytes = await decoder.decode(note.ink.slice(note.ink.indexOf(',') + 1));
+    const info = await imageInfo(bytes.buffer as ArrayBuffer, true);
+    requireThat(info.mimeType === 'image/png', '笔记手写图片格式错误。');
+  }
   for (const session of space.sessions) {
     for (const item of session.items) {
       if (!item.ink) continue;
@@ -71,10 +84,14 @@ async function checkInk(space: Space): Promise<void> {
   }
 }
 
-export async function readBackup(): Promise<BackupPreview | undefined> {
-  const paths = await selectFiles('题岸 Offline 备份|.tianan,.json');
+export async function readBackup(onLocked: (uri: string) => void): Promise<BackupPreview | undefined> {
+  const paths = await selectFiles('题岸 Offline 备份|.tianan,.json,.tiananx');
   if (!paths.length) return undefined;
   const uri = paths[0].uri;
+  if (paths[0].name.toLowerCase().endsWith('.tiananx')) {
+    onLocked(uri);
+    return undefined;
+  }
   if (paths[0].name.toLowerCase().endsWith('.tianan')) {
     let pictures: Map<string, StemImage> | undefined = undefined;
     const data = await openArchive(uri, '', async (s: Space, file: AssetEntry, bytes: ArrayBuffer): Promise<void> => {
@@ -85,7 +102,17 @@ export async function readBackup(): Promise<BackupPreview | undefined> {
     await checkInk(directory.space);
     return {space: directory.space, count: directory.files.length, uri: uri, stamp: data.stamp};
   }
-  const envelope = parsePackage(decode(await loadBytes(uri, MAX_BACKUP)));
+  return previewJson(decode(await loadBytes(uri, MAX_BACKUP)));
+}
+
+export async function readEncryptedBackup(uri: string, password: string): Promise<BackupPreview> {
+  checkPassword(password);
+  const bytes = await loadBytes(uri, MAX_ENCRYPTED);
+  return previewJson(await unsealBackup(bytes, password));
+}
+
+async function previewJson(text: string): Promise<BackupPreview> {
+  const envelope = parsePackage(text);
   requireThat((await sha256(encode(envelope.payload).buffer as ArrayBuffer)) === envelope.sha256, '备份校验不一致，请勿使用此文件。');
   const payload = parsePayload(envelope.payload);
   const decoder = new util.Base64Helper();
@@ -125,11 +152,12 @@ export async function restoreBackup(preview: BackupPreview): Promise<Space> {
 }
 
 // A file may be shared by restored copies. Only delete an orphan after considering every saved scope.
-export function collectOrphans(kept: Set<string>): number {
+export function collectOrphans(kept: Set<string>, candidates?: Set<string>): number {
   try {
     let count = 0;
     for (const file of fs.listFileSync(context().filesDir)) {
-      if (!/^blob-[a-f0-9]{64}$/.test(file) || kept.has(file.slice(5))) continue;
+      if (!/^blob-[a-f0-9]{64}$/.test(file) || kept.has(file.slice(5)) ||
+        (candidates && !candidates.has(file.slice(5)))) continue;
       try {
         fs.unlinkSync(blobPath(file.slice(5)));
         count++;

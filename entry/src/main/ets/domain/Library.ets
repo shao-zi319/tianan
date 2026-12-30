@@ -1,6 +1,8 @@
+import { NoteSource } from './Types';
 import { Source, Chunk, Space, Note, Topic, Edition, ChatTurn, GoalVersion, Job, Batch } from './Types';
 import { normalized, uid, requireThat, UserError, brief, unique, dateKey, plusDays } from './Common';
-import { textMatches } from './TextIndex';
+import { textMatches, hybridMatches } from './TextIndex';
+import { PAGE_FORMATS, IMAGES, positionLabel } from './DocumentText';
 import { nextCard } from './Practice';
 
 export interface SourceDraft {
@@ -24,16 +26,21 @@ export function cite(s: Space, id: string): string {
   if (!c) return '引用已失效';
   const src = s.sources.find((source: Source) => source.id === c.source);
   if (!src) return '原资料已移除';
-  return src.name + ' · v' + src.version + ' · ' + (src.kind === 'pdf' ? '第 ' + c.page + ' 页' : '第 ' + c.page + ' 段') +
+  const timed = src.kind === 'srt' || src.kind === 'vtt';
+  return src.name + ' · v' + src.version + ' · ' + positionLabel(src.kind, c.page) +
+    (timed && c.section ? ' · ' + c.section : '') + (c.revised ? ' · 人工校订' : '') +
     (src.archived ? '（历史版本）' : '');
 }
 
 export function references(s: Space, source: string): number {
   const ids = new Set<string>(s.chunks.filter((c: Chunk) => c.source === source).map((c: Chunk) => c.id));
-  return s.versions.reduce((n: number, v: GoalVersion) => n + v.topics.filter((t: Topic) => ids.has(t.source)).length, 0) +
-    s.jobs.reduce((n: number, j: Job) => n + j.batches.filter((b: Batch) => ids.has(b.citation)).length, 0) +
-    s.questions.filter((q: Edition) => ids.has(q.citation)).length +
-    s.notes.filter((n: Note) => ids.has(n.citation)).length + s.chats.filter((c: ChatTurn) => ids.has(c.citation)).length;
+  return s.versions.reduce((n: number, v: GoalVersion) => n + v.topics.filter((t: Topic) =>
+    ids.has(t.source) || t.extraSources?.some((key: string) => ids.has(key))).length, 0) +
+    s.jobs.reduce((n: number, j: Job) => n + j.batches.filter((b: Batch) => ids.has(b.citation) ||
+      ids.has(b.support?.id || '') || b.extraCitations?.some((key: string) => ids.has(key))).length, 0) +
+    s.questions.filter((q: Edition) => ids.has(q.citation) || ids.has(q.support?.id || '')).length +
+    s.notes.filter((n: Note) => ids.has(n.citation) || ids.has(n.support?.id || '') || n.trace?.some((r: NoteSource) => ids.has(r.citation))).length +
+    s.chats.filter((c: ChatTurn) => ids.has(c.citation)).length;
 }
 
 export function deleteSource(s: Space, source: string): void {
@@ -109,8 +116,11 @@ export function analyzeSource(name: string, kind: string, digest: string, size: 
   let section = '';
   let total = 0;
   pages.forEach((text: string, i: number) => {
+    if (kind === 'pptx' || kind === 'epub') section = '';
     if (!text.trim() || /[\0\uFFFD]/.test(text)) {
-      source.warnings.push('第 ' + (i + 1) + ' 页' + (text.trim() ? '有乱码' : '无可提取文字，可能是扫描页'));
+      requireThat(source.warnings.length < 500, '异常位置超过 500 处，请拆分文件。');
+      source.warnings.push(positionLabel(kind, i + 1) + (text.trim() ? '无法读取或有乱码' :
+        IMAGES.includes(kind) ? '可在阅读时进行本机文字识别' : '无可提取文字'));
       return;
     }
     total += text.length;
@@ -119,11 +129,11 @@ export function analyzeSource(name: string, kind: string, digest: string, size: 
       if (/^#{1,6}\s+|^第.{1,18}[章课节]/.test(part)) section = brief(part.split('\n')[0].replace(/^#+\s*/, ''), 100);
       if (part.length > 32000) throw new UserError('单段文本过长，请用空行分隔段落。');
       chunks.push({ id: uid('chunk'), source: source.id,
-        page: kind === 'pdf' ? i + 1 : chunks.length + 1, section: section, text: part });
+        page: PAGE_FORMATS.includes(kind) ? i + 1 : chunks.length + 1, section: section, text: part });
       requireThat(chunks.length <= 5000, '分段数量超过 5000，请分章导入。');
     }
   });
-  if (!chunks.length && kind !== 'pdf') throw new UserError('没有可用文字，请检查编码和文件内容。');
+  if (!chunks.length && !PAGE_FORMATS.includes(kind)) throw new UserError('没有可用文字，请检查编码和文件内容。');
   return { source: source, chunks: chunks };
 }
 
@@ -132,6 +142,7 @@ export function addSource(s: Space, draft: SourceDraft, replace: string = ''): v
   requireThat(!!source.name.trim() && source.name.length <= 160, '请填写资料名称。');
   requireThat(!s.sources.some((item: Source) => item.digest === source.digest && !item.archived),
     '当前空间已有相同文件，已按内容指纹跳过。');
+  requireThat(s.chunks.length + draft.chunks.length <= 50000, '本空间资料片段超过 50000 段，请分到不同空间导入。');
   if (replace) {
     const previous = sourceOf(s, replace);
     previous.archived = true;
@@ -141,10 +152,61 @@ export function addSource(s: Space, draft: SourceDraft, replace: string = ''): v
   s.chunks = s.chunks.concat(draft.chunks);
 }
 
-export function searchChunks(s: Space, query: string, source: string = '', limit: number = 50): Chunk[] {
+export function searchChunks(s: Space, query: string, source: string = '', limit: number = 50, hybrid: boolean = false): Chunk[] {
   const live = new Set<string>(s.sources.filter((f: Source) => source ? f.id === source : !f.archived).map((f: Source) => f.id));
   const words = unique(normalized(query).split(' ').filter((w: string) => !!w));
-  return textMatches(s.chunks, live, words, limit);
+  return hybrid && words.length ? hybridMatches(s.chunks, live, words, limit) : textMatches(s.chunks, live, words, limit);
+}
+
+export function missingPages(f: Source): number[] {
+  if (IMAGES.includes(f.kind)) return f.warnings.length ? [1] : [];
+  const pages: number[] = [];
+  for (const warning of f.warnings) {
+    const match = /^第 (\d+) /.exec(warning);
+    if (match && Number(match[1]) <= 500 && Number(match[1]) > 0) pages.push(Number(match[1]));
+  }
+  return pages;
+}
+
+// The original bytes and previous chunks remain immutable. Every citation
+// resolves to its exact revision, including those in archived notes and chats.
+export function reviseText(s: Space, id: string, piece: string, page: number, body: string, hash: string): Chunk {
+  const old = sourceOf(s, id);
+  requireThat(!old.archived, '只能校订资料库中的当前版本。');
+  requireThat(body === body.trim() && !!body && body.length <= 32000 && !/[\0\uFFFD]/.test(body) &&
+    /^[a-f0-9]{64}$/.test(hash), '请填写 1 至 32000 字的有效正文。');
+  const list = s.chunks.filter((c: Chunk) => c.source === id);
+  const original = list.find((c: Chunk) => c.id === piece);
+  requireThat(piece ? !!original && original.page === page && original.text !== body :
+    missingPages(old).includes(page) && !list.some((c: Chunk) => c.page === page), '内容未变化或原文位置失效。');
+  const size = list.reduce((n: number, c: Chunk) => n + c.text.length, body.length) - (original?.text.length || 0);
+  const count = list.length + (piece ? 0 : 1);
+  requireThat(size <= 1500000 && count <= 5000 && s.chunks.length + count <= 50000, '校订后超出本机资料容量，请分章整理。');
+  const source: Source = {id: uid('source'), name: old.name, digest: old.digest, kind: old.kind,
+    size: old.size, version: old.version + 1, created: Date.now(), tag: old.tag, archived: false,
+    warnings: old.warnings.filter((w: string) => !w.startsWith(positionLabel(old.kind, page)))};
+  if (old.acquired) source.acquired = old.acquired;
+  s.sources.forEach((src: Source) => {
+    if (src.digest === old.digest) source.version = Math.max(source.version, src.version + 1);
+  });
+  const updated: Chunk = {id: uid('chunk'), source: source.id, page: page, text: body,
+    section: original?.section || '', hash: hash, revised: true};
+  if (/^#{1,6}\s+/.test(body)) updated.section = brief(body.split('\n')[0], 100);
+  const chunks = list.map((c: Chunk): Chunk => {
+    if (c.id === piece) return updated;
+    const item: Chunk = {id: uid('chunk'), source: source.id, page: c.page, section: c.section, text: c.text};
+    if (c.hash) item.hash = c.hash;
+    if (c.revised) item.revised = true;
+    return item;
+  });
+  if (!piece) {
+    const next = chunks.findIndex((c: Chunk) => c.page > page);
+    chunks.splice(next < 0 ? chunks.length : next, 0, updated);
+  }
+  old.archived = true;
+  s.sources.push(source);
+  s.chunks = s.chunks.concat(chunks);
+  return updated;
 }
 
 export function saveNote(s: Space, note: Note): void {
@@ -152,6 +214,11 @@ export function saveNote(s: Space, note: Note): void {
   requireThat(note.title.length <= 160 && note.body.length <= 32000, '标题最多 160 字，正文最多 32000 字。');
   note.changed = Date.now();
   const i = s.notes.findIndex((n: Note) => n.id === note.id);
+  if (i >= 0 && s.notes[i].citation !== note.citation && note.support) note.support = undefined;
+  if (i >= 0 && note.peer && (s.notes[i].title !== note.title || s.notes[i].body !== note.body ||
+    s.notes[i].citation !== note.citation || s.notes[i].key !== note.key ||
+    JSON.stringify(s.notes[i].support) !== JSON.stringify(note.support))) note.peer = [];
+  if (i >= 0 && note.sourceOffset && s.notes[i].citation !== note.citation) note.sourceOffset = 0;
   if (i >= 0) s.notes[i] = note;
   else s.notes.unshift(note);
 }

@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.tianan.offline",
     "vendor": "Tianan",
-    "versionCode": 1000000,
-    "versionName": "1.0.0",
+    "versionCode": 1070000,
+    "versionName": "1.7.0",
     "configuration": "$profile:configuration",
     "icon": "$media:app_icon",
     "label": "$string:app_name"

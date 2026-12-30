@@ -1,10 +1,14 @@
+import { templateLabel } from './ProviderCatalog';
 import { requireThat, UserError, bytesOf } from './Common';
 import { ModelProfile } from './Model';
 
 export interface ChatMessage { role: string; content: string; }
-export interface RequestData { messages: ChatMessage[]; tokens: number; stream: boolean; }
+export interface RequestData { messages: ChatMessage[]; tokens: number; stream: boolean; ink?: string; }
 export interface ModelReply { text: string; input: number; output: number; model: string; }
-interface Body { model: string; messages: ChatMessage[]; stream: boolean; max_tokens: number; }
+interface ImageUrl { url: string; }
+interface ContentPart { type: string; text?: string; image_url?: ImageUrl; }
+interface WireMessage { role: string; content: string | ContentPart[]; }
+interface Body { model: string; messages: WireMessage[]; stream: boolean; max_tokens?: number; max_completion_tokens?: number; }
 interface Choice { message?: ChatMessage; delta?: ChatMessage; finish_reason?: string; }
 interface Meter { prompt_tokens?: number; completion_tokens?: number; }
 interface Packet { choices?: Choice[]; usage?: Meter; model?: string; error?: Object; }
@@ -21,15 +25,29 @@ export function requestData(system: string, prompt: string, tokens: number, stre
 }
 
 export function inputEstimate(data: RequestData): number {
-  return data.messages.reduce((n: number, m: ChatMessage) => n + Math.ceil(bytesOf(m.content) / 2) + 8, 4);
+  return (data.ink ? 1536 : 0) + data.messages.reduce((n: number, m: ChatMessage) => n + Math.ceil(bytesOf(m.content) / 2) + 8, 4);
 }
 
 export function requestBody(profile: ModelProfile, data: RequestData): string {
+  requireThat(!profile.embedding, '向量连接不能用于对话或生成内容。');
   const tokens = Math.min(profile.limit, data.tokens);
   requireThat(inputEstimate(data) + tokens <= profile.context, '预计超过上下文限制，请减少引用、历史消息或输出上限。');
-  const body: Body = { model: profile.model, messages: data.messages, stream: data.stream && profile.stream, max_tokens: tokens };
+  const messages: WireMessage[] = data.messages.map((m: ChatMessage): WireMessage => {
+    return {role: m.role, content: m.content};
+  });
+  if (data.ink) {
+    const last = messages.length - 1;
+    requireThat(last > 0 && messages[last].role === 'user' && data.ink.length <= 4194304 &&
+      /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(data.ink), '仅可发送本题已预览的手写 PNG。');
+    const parts: ContentPart[] = [{type: 'text', text: data.messages[last].content},
+      {type: 'image_url', image_url: {url: data.ink}}];
+    messages[last].content = parts;
+  }
+  const body: Body = { model: profile.model, messages: messages, stream: data.stream && profile.stream };
+  if (templateLabel(profile.endpoint) === 'OpenAI') body.max_completion_tokens = tokens;
+  else body.max_tokens = tokens;
   const json = JSON.stringify(body);
-  requireThat(bytesOf(json) <= 262144, '请求大于 256 KiB，请分批或缩短内容。');
+  requireThat(json.length <= 262144 + (data.ink?.length || 0) && bytesOf(json) <= 262144 + (data.ink?.length || 0), '请求大于 256 KiB，请分批或缩短内容。');
   return json;
 }
 

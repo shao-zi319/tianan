@@ -1,5 +1,7 @@
-import { DayOverride, Goal, GoalVersion, Plan, Space, Topic } from './Types';
+import { questionName } from '../model/Validation';
+import { DIFFICULTY, TYPES, DayOverride, Goal, GoalVersion, Plan, Space, Topic } from './Types';
 import { WEEK, brief } from './Common';
+import { pathsOf, relationLabel, traitLabel } from './TopicMap';
 
 // Compare the actual snapshots by stable topic ID. A title edit does not count as a new subject.
 function compareField(rows: string[], label: string, before: string, after: string): void {
@@ -36,6 +38,11 @@ export function comparePlans(a: Plan, b: Plan, left: GoalVersion, right: GoalVer
   const g = left.goal;
   const h = right.goal;
   compareField(rows, '目标', g.title, h.title);
+  compareField(rows, '目标类型', g.type, h.type);
+  compareField(rows, '当前基础', g.basis, h.basis);
+  compareField(rows, '能力要求', g.ability, h.ability);
+  compareField(rows, '优先级', String(g.priority), String(h.priority));
+  compareField(rows, '学习偏好', g.preference, h.preference);
   compareField(rows, '截止日期', g.deadline || '滚动安排', h.deadline || '滚动安排');
   compareField(rows, '考试与方向', g.target, h.target);
   compareField(rows, '学习范围', g.scope, h.scope);
@@ -55,13 +62,31 @@ export function comparePlans(a: Plan, b: Plan, left: GoalVersion, right: GoalVer
       continue;
     }
     compareField(rows, '知识点更名', old.title, t.title);
+    compareField(rows, t.title + ' · 所属目录', pathsOf(old).join('、'), pathsOf(t).join('、'));
+    compareField(rows, t.title + ' · 知识类型与考核', traitLabel(old), traitLabel(t));
+    compareField(rows, t.title + ' · 大纲', (old.outlines || []).join('、'), (t.outlines || []).join('、'));
+    compareField(rows, t.title + ' · 技能', (old.skills || []).join('、'), (t.skills || []).join('、'));
+    compareField(rows, t.title + ' · 关系', relationLabel(old, left.topics), relationLabel(t, right.topics));
+    const merged = left.topics.filter((prior: Topic) => t.aliasIds?.includes(prior.id));
+    if (merged.length) rows.push('归并到「' + t.title + '」　' + merged.map((prior: Topic) => prior.title).join('、'));
     compareField(rows, t.title + ' · 目标', old.objective, t.objective);
     compareField(rows, t.title + ' · 设置', topicLabel(old, left), topicLabel(t, right));
+    if (t.minima || old.minima) {
+      TYPES.forEach((type: string, i: number) => DIFFICULTY.forEach((level: string, j: number) => {
+        const cell = i * DIFFICULTY.length + j;
+        compareField(rows, t.title + ' · ' + level + questionName(type) + '最低题量',
+          String(old.minima?.[cell] || 0), String(t.minima?.[cell] || 0));
+      }));
+    }
     compareField(rows, t.title + ' · 安排', before.get(t.id) || '无', after.get(t.id) || '无');
   }
   left.topics.forEach((t: Topic) => {
-    if (!right.topics.some((item: Topic) => item.id === t.id)) rows.push('移出计划「' + t.title + '」');
+    if (!right.topics.some((item: Topic) => item.id === t.id || item.aliasIds?.includes(t.id))) rows.push('移出计划「' + t.title + '」');
   });
+  compareField(rows, '复习安排', a.routine || '灵活推荐', b.routine || '灵活推荐');
+  if (JSON.stringify(a.checkins || []) !== JSON.stringify(b.checkins || [])) {
+    rows.push('小结和测验日程已调整　' + (a.checkins?.length || 0) + ' → ' + (b.checkins?.length || 0) + ' 项');
+  }
   compareField(rows, '预计学习量', a.required + ' 分钟', b.required + ' 分钟');
   compareField(rows, '未完整覆盖', a.missing.length + ' 项', b.missing.length + ' 项');
   if (!rows.length) rows.push('学习范围、时间预算与任务安排一致。');

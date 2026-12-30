@@ -1,13 +1,17 @@
 import { curves } from '@kit.ArkUI';
 import { progressIndex } from '../model/Feedback';
 import { ResponseItem } from '../domain/Types';
-import { accent, edge, ink, panel, danger } from './Controls';
+import { accent, edge, ink } from './Controls';
+import { rightTone, wrongTone, pendingColor } from './QuizCard';
+import { shoreSurface } from './ShoreSurface';
 
 @Component
 export struct ProgressTrack {
   @Prop dark: boolean = false;
   @Prop reducedMotion: boolean = false;
   @Prop cursor: number = 0;
+  @Prop value: number = 0;
+  onScrub: (open: boolean) => void = () => {};
   @Prop instant: boolean = false;
   @Prop questions: ResponseItem[];
   onJump: (index: number) => void = () => {};
@@ -23,9 +27,9 @@ export struct ProgressTrack {
 
   private progressColor(index: number): string {
     const a = this.questions[index];
-    if (a.verdict === 'right') return accent(this.dark);
-    if (a.verdict === 'wrong') return danger(this.dark);
-    return a.seen ? '#EBAD51' : edge(this.dark);
+    if (a.verdict === 'right') return rightTone(this.dark);
+    if (a.verdict === 'wrong') return wrongTone(this.dark);
+    return a.seen || !!a.verdict ? pendingColor(this.dark) : edge(this.dark);
   }
 
   // Duplicate each boundary to keep the track continuous with no blended edges.
@@ -96,6 +100,7 @@ export struct ProgressTrack {
   private revealScrub(open: boolean): void {
     if (this.scrubOpen === open) return;
     if (this.reducedMotion) {
+      this.onScrub(open);
       this.scrubOpen = open;
       return;
     }
@@ -105,6 +110,7 @@ export struct ProgressTrack {
       curve: open ? curves.cubicBezierCurve(0.24, 0.58, 0.34, 1) :
         curves.cubicBezierCurve(0.66, 0, 0.76, 0.42)
     }, () => {
+      this.onScrub(open);
       this.scrubOpen = open;
     });
   }
@@ -119,7 +125,8 @@ export struct ProgressTrack {
     // A single centered transform for the number, material, highlight and shadow.
     Stack({alignContent: Alignment.Center}) {
       Stack({alignContent: Alignment.Center}) {
-        Row().width('100%').height('100%').backgroundColor(panel(this.dark)).borderRadius(16)
+        Row().width('100%').height('100%').borderRadius(16).id('quiz-progress-glass')
+          .attributeModifier(shoreSurface(this.dark, !this.reducedMotion, false))
         Row().width('100%').height('100%').borderRadius(16)
           .radialGradient({center: [this.scrubLightX(), 1], radius: 25, colors: [
             [this.dark ? '#42FFFFFF' : '#C0FFFFFF', 0],
@@ -130,7 +137,6 @@ export struct ProgressTrack {
           .fontSize(18).fontWeight(FontWeight.Bold).fontColor(ink(this.dark))
           .maxLines(1).textAlign(TextAlign.Center).id('quiz-progress-number')
       }.width('100%').height(44).borderRadius(16)
-
         .shadow({radius: 10, color: this.dark ? '#38000000' : '#14000000', offsetY: 3})
         .scale({x: this.scrubOpen ? 1 : 0.14, y: this.scrubOpen ? 1 : 0.14})
         .translate({x: this.scrubOpen ? 0 : this.scrubX - this.scrubOffset() - this.scrubWidth() / 2,
@@ -146,7 +152,7 @@ export struct ProgressTrack {
         Row().width('100%').height(4).borderRadius(2)
           .linearGradient({direction: GradientDirection.Right, colors: this.progressStops()})
       } else {
-        Progress({value: (this.cursor + 1) * 1000, total: this.questions.length * 1000, type: ProgressType.Linear})
+        Progress({value: (this.value + 1) * 1000, total: this.questions.length * 1000, type: ProgressType.Linear})
           .color(accent(this.dark)).backgroundColor(edge(this.dark)).width('100%')
           .style({strokeWidth: 4, enableSmoothEffect: false})
       }

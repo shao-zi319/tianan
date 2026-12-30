@@ -58,3 +58,29 @@ function search(count){
 console.log('Node',process.version,process.platform,process.arch,'milliseconds, median of 7 except imports and cold queries')
 console.table([500,2000,5000].map(bank))
 console.table([500,2000,5000].map(search))
+
+const {VectorSearch,packVector,vectorPlan,blankIndex}=await import(core+'Embeddings.ets')
+function mixed(count){
+  const s=newSpace()
+  const paragraphs=Array.from({length:count},(_,i)=>'本机资料第 '+i+' 段。'+
+    (i===count-1?'平均数是总和除以数据的个数。':'比例计算需要先确定非零的整体，再用部分除以整体。'))
+  const text=paragraphs.join('\n\n')
+  addSource(s,analyzeSource('检索基准.md','md','b'.repeat(64),Buffer.byteLength(text),[text]))
+  assert.equal(s.chunks.length,count)
+  const vector=Array.from({length:1536},(_,i)=>Math.sin(i+0.2))
+  const other=vector.map(n=>-n)
+  const packed=packVector(vector),miss=packVector(other)
+  const run=()=>{
+    const query=new VectorSearch(s,'','平均数',vector)
+    for(const [i,c] of s.chunks.entries()) query.add(c.id,c.source,0,i===count-1?packed:miss)
+    const hits=query.results()
+    assert.equal(hits[0].chunk.id,s.chunks.at(-1).id)
+    assert.equal(hits[0].lexical,true)
+    assert.ok(hits[0].similarity>0.99)
+  }
+  run()
+  return {paragraphs:count,dimensions:vector.length,encodedBytes:count*packed.length,
+    previewMs:median(()=>vectorPlan(s,'',blankIndex(),16384,10)),mixedMs:median(run)}
+}
+console.log('Synthetic embeddings, CPU-only scoring from packed values in memory. Excludes API, SQLite and UI.')
+console.table([500,2000,5000].map(mixed))

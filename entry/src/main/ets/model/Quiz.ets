@@ -7,7 +7,25 @@ export interface StemImage {
   sha256: string;
   alt?: string;
 }
-export interface Question { stemImages?: StemImage[]; id: string; type: string; stem: string; options: string[]; answer: string[]; analysis: string; reference?: string; answerSource?: string; }
+export interface WrittenRule {
+  form: string;
+  unit: string;
+  tolerance: string;
+  digits: number;
+}
+export interface Question {
+  stemImages?: StemImage[];
+  id: string;
+  type: string;
+  stem: string;
+  options: string[];
+  answer: string[];
+  analysis: string;
+  reference?: string;
+  answerSource?: string;
+  written?: WrittenRule;
+  aiOrigin?: string;
+}
 
 export function correct(picked: number[], expected: string[]): boolean {
   return picked.length === expected.length && expected.every((v: string) => picked.includes(v.charCodeAt(0) - 65));

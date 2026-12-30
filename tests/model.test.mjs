@@ -90,3 +90,29 @@ test('暂停模型后阻止所有用途的请求预留，重启保留开关和�
   m.beginCall(restarted,p.id,'测试连接')
   assert.equal(m.remaining(m.provider(restarted)),p.daily-1)
 })
+
+test('用户自填单价才显示估算，断线保留预留额，完整计量可结算并按日重置',()=>{
+  const base={...m.profile(),label:'示例',model:'local',endpoint:'https://example.org'}
+  assert.equal(m.estimateLabel(base,123,123),'')
+  const rates={inputPrice:'2.5',outputPrice:'5',dayBudget:'0.01'}
+  for(const invalid of [{dayBudget:'0'}, {inputPrice:'-2'}, {outputPrice:''}, {inputPrice:'10e10'}]) {
+    assert.throws(()=>m.validatedProfile({...base,...rates,...invalid}))
+  }
+  const p=m.validatedProfile({...base,...rates})
+  const book=m.registerProfile(m.modelBook(),p)
+  const now=new Date(2026,11,28,12).getTime()
+  const cost=m.cost(p,1000,1000)
+  assert.equal(cost,0.0075)
+  const call=structuredClone(m.beginCall(book,p.id,'AI 导师',now,cost))
+  const old=JSON.parse(JSON.stringify(book))
+  assert.throws(()=>m.beginCall(old,p.id,'AI 导师',now,cost),/金额预算/)
+  call.input=200; call.output=300
+  m.finishCall(book,call)
+  assert.equal(m.spent(book.profiles[0],now),0.002)
+  assert.equal(book.recent[0].estimate,'0.00200000')
+  const next=m.beginCall(book,p.id,'AI 导师',now,cost)
+  next.outcome='流式中断'
+  m.finishCall(book,next)
+  assert.ok(m.spent(book.profiles[0],now)>0.009)
+  assert.equal(m.spent(book.profiles[0],now+86400000),0)
+})

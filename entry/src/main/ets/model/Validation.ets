@@ -1,5 +1,6 @@
 import { Question, questionValid, validImages } from './Quiz';
 import { fillParts } from './Feedback';
+import { writtenIssue } from '../domain/ExtendedQuestion';
 
 export function questionName(kind: string): string {
   if (kind === 'single') return '单选';
@@ -14,6 +15,8 @@ export function blankQuestion(): Question {
 }
 
 export function questionIssue(q: Question): string {
+  const ruleIssue = writtenIssue(q);
+  if (ruleIssue) return ruleIssue;
   if (!q.stem.trim() && !q.stemImages?.length) return '请补充题干或选择图片';
   if (q.stem.length > 16000 || q.analysis.length > 24000 || (q.reference || '').length > 16000) return '题目或解析过长';
   if (q.type === 'fill' && q.answerSource !== 'student_reference') {

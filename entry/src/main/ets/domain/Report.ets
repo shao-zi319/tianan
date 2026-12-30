@@ -1,9 +1,10 @@
-import { Space, Edition, Session, Activity, activePlan, Task, topicTitle } from './Types';
+import { Space, Edition, Session, Activity, activePlan, Task, topicTitle, current } from './Types';
+import { topicAliases } from './TopicMap';
 import { answered, evidence, summarize } from './Practice';
 import { available } from './Bank';
 import { dateKey, plusDays, proportion } from './Common';
 import { credit } from '../model/Feedback';
-import { questionName } from '../model/Validation';
+import { writtenLabel } from './ExtendedQuestion';
 
 export interface ResultRow {
   name: string;
@@ -37,7 +38,7 @@ export function resultGroups(s: Space, r: Session, byType: boolean): ResultRow[]
   for (const item of r.items) {
     const q = index.get(item.key);
     if (!q) continue;
-    const name = byType ? questionName(q.type) : q.topics.length === 1 ? topicTitle(s, q.topics[0]) :
+    const name = byType ? writtenLabel(q) : q.topics.length === 1 ? topicTitle(s, q.topics[0]) :
       q.topics.length ? '综合题（多知识点）' : '未关联';
     let old = rows.get(name);
     if (!old) {
@@ -58,7 +59,9 @@ export function studyReport(s: Space, day: string = dateKey()): Report {
   const index = evidence(s);
   const stats = summarize(s, day);
   const done = new Set<string>(s.activity.map((a: Activity) => a.task));
-  const studied = new Set<string>(s.activity.filter((a: Activity) => a.kind === '学习').map((a: Activity) => a.topic));
+  const aliases = topicAliases(current(s).topics);
+  const studied = new Set<string>(s.activity.filter((a: Activity) => a.kind === '学习')
+    .map((a: Activity) => aliases.get(a.topic) || a.topic));
   const plan = activePlan(s);
   const out: Report = { minutes: 0, learned: 0, covered: 0, diagnosed: 0, mastered: 0, total: stats.length,
     rate: '—', sample: 0, completed: 0, minutesPlanned: 0, days: [], queue: [] };
@@ -68,7 +71,7 @@ export function studyReport(s: Space, day: string = dateKey()): Report {
   }
   const mapped = new Set<string>();
   for (const q of rows) {
-    q.topics.forEach((id: string) => { mapped.add(id); });
+    q.topics.forEach((id: string) => { mapped.add(aliases.get(id) || id); });
     const ev = index.get(q.key);
     if (ev) {
       for (let i = 0; i < 7; i++) {

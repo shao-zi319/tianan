@@ -1,4 +1,5 @@
 import { bytesOf, UserError } from '../domain/Common';
+import { recognizedForm, writtenRule, writtenIssue } from '../domain/ExtendedQuestion';
 import { Question } from './Quiz';
 import { questionIssue } from './Validation';
 
@@ -15,6 +16,13 @@ interface FilePaper extends Draft {
   access?: string;
   published?: boolean;
   price?: number;
+}
+
+interface WrittenImport extends Question {
+  origin?: string;
+  unit?: string;
+  tolerance?: string | number;
+  digits?: number;
 }
 
 export const PAPER_SAMPLE: string = `# 基础数学测试
@@ -76,19 +84,32 @@ function jsonDraft(text: string): Draft {
     (data.published !== undefined && data.published !== true) || (data.price !== undefined && data.price !== 0)) {
     throw invalid('不接受带受限分发标记的题库，请使用获准的本地导出文件。');
   }
-  const questions = data.questions.map((item: Question, index: number): Question => {
+  const questions = data.questions.map((item: WrittenImport, index: number): Question => {
     const prefix = '第 ' + (index + 1) + ' 题 · ';
-    if (!item || typeof item !== 'object' || !['single', 'multiple', 'judge', 'fill', 'short'].includes(item.type)) {
-      throw invalid(prefix + 'type 须为 single、multiple、judge、fill 或 short');
+    const form = item && typeof item.type === 'string' ? recognizedForm(item.type) : '';
+    if (!item || typeof item !== 'object' || (!form && !['single', 'multiple', 'judge', 'fill', 'short'].includes(item.type))) {
+      throw invalid(prefix + 'type 不是支持的题型');
     }
     if (item.stemImages?.length) throw invalid(prefix + '请在本地题目编辑页选取图片，不能直接导入其他套卷的图片 ID');
     const options = texts(item.options, prefix + 'options');
     const keys = texts(item.answer, prefix + 'answer').map((v: string) => v.toUpperCase());
     const q: Question = {id: item.id === undefined ? 'q' + (index + 1) : fieldText(item.id, prefix + 'id'),
-      type: item.type, stem: fieldText(item.stem, prefix + 'stem'), analysis: fieldText(item.analysis, prefix + 'analysis'),
+      type: form ? 'short' : item.type, stem: fieldText(item.stem, prefix + 'stem'), analysis: fieldText(item.analysis, prefix + 'analysis'),
       options: options, answer: keys};
+    if (item.written !== undefined) {
+      if (form && item.written?.form !== form) throw invalid(prefix + '扩展题型与评分规则不一致');
+      q.written = item.written;
+    } else if (form) {
+      const rule = writtenRule(form);
+      rule.unit = fieldText(item.unit, prefix + 'unit');
+      rule.tolerance = typeof item.tolerance === 'number' ? String(item.tolerance) : fieldText(item.tolerance, prefix + 'tolerance');
+      rule.digits = item.digits === undefined ? 0 : item.digits;
+      q.written = rule;
+    }
+    const origin = item.aiOrigin || item.origin || '';
+    if (['AI 原创', 'AI 变式'].includes(origin)) q.aiOrigin = origin;
     if (item.answerSource !== undefined) q.answerSource = fieldText(item.answerSource, prefix + 'answerSource');
-    if (item.type === 'fill' || item.type === 'short') {
+    if (q.type === 'fill' || q.type === 'short') {
       if (options.length || keys.length) throw invalid(prefix + '填空和简答用 reference 填写答案，options 和 answer 应为空数组');
       q.reference = fieldText(item.reference, prefix + 'reference');
     } else {
@@ -97,6 +118,8 @@ function jsonDraft(text: string): Draft {
         new Set<string>(keys).size !== keys.length) throw invalid(prefix + '答案字母重复或超出选项范围');
       if (item.reference !== undefined) q.reference = fieldText(item.reference, prefix + 'reference');
     }
+    const issue = writtenIssue(q);
+    if (issue) throw invalid(prefix + issue);
     return q;
   });
   return {title: fieldText(data.title, 'title'), desc: fieldText(data.desc, 'desc'),
@@ -110,7 +133,8 @@ function markdownQuestion(block: string, n: number): Question {
   const name = header[1].includes('-') ? '填空题' : header[2].trim();
   const types = ['单选题', '多选题', '判断题', '填空题', '简答题'];
   const extra = ['材料分析题', '方案设计题', '计算题', '鉴别题', '论述题', '设计题', '实验设计题'].includes(name);
-  const kind = extra ? 'short' : ['single', 'multiple', 'judge', 'fill', 'short'][types.indexOf(name)];
+  const form = recognizedForm(name);
+  const kind = extra || form ? 'short' : ['single', 'multiple', 'judge', 'fill', 'short'][types.indexOf(name)];
   if (!kind) throw invalid(prefix + '无法识别题型「' + name + '」');
   const fields = new Map<string, string>();
   let key = '';
@@ -125,7 +149,7 @@ function markdownQuestion(block: string, n: number): Question {
       }
       break;
     }
-    const field = /^\*\*(题干|答案|解析|来源|依据)\*\*[:：]\s*(.*)$/.exec(line);
+    const field = /^\*\*(题干|答案|解析|来源|依据|单位|绝对容差|容差|有效数字)\*\*[:：]\s*(.*)$/.exec(line);
     if (field) {
       key = field[1];
       if (fields.has(key)) throw invalid(prefix + key + '字段重复');
@@ -142,6 +166,8 @@ function markdownQuestion(block: string, n: number): Question {
   const q: Question = {id: 'q' + n, type: kind, stem: stem, options: [], answer: [],
     analysis: (fields.get('解析') || '').replace(/\n\s*---\s*$/, '').trim(), answerSource: source.includes('学生作答') ? 'student_reference' :
       source.includes('页面参考答案') ? 'platform' : 'source_reference'};
+  if (source.includes('AI 原创')) q.aiOrigin = 'AI 原创';
+  if (source.includes('AI 变式')) q.aiOrigin = 'AI 变式';
   if (kind === 'single' || kind === 'multiple') {
     const pieces = stem.split(/^-[ \t]+([A-Z])[.．、)][ \t]*/m);
     q.stem = pieces[0].trim();
@@ -163,7 +189,15 @@ function markdownQuestion(block: string, n: number): Question {
     else if (answer) throw invalid(prefix + '判断题答案请写正确或错误');
   } else {
     q.reference = answer;
-    if (extra) q.stem = '【' + name + '】' + stem;
+    if (form) {
+      const rule = writtenRule(form);
+      rule.unit = (fields.get('单位') || '').trim();
+      rule.tolerance = (fields.get('绝对容差') || fields.get('容差') || '').trim();
+      rule.digits = Number((fields.get('有效数字') || '0').trim());
+      q.written = rule;
+      const issue = writtenIssue(q);
+      if (issue) throw invalid(prefix + issue);
+    } else if (extra) q.stem = '【' + name + '】' + stem;
   }
   return q;
 }
