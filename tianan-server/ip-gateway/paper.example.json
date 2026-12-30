@@ -1,9 +1,0 @@
-{
-  "access": "public",
-  "title": "示例练习 A 卷",
-  "sectionType": "assessment",
-  "questions": [
-    {"id": "q001", "type": "single", "stem": "0.25 等于下列哪个百分数？",
-     "options": ["2.5%", "25%", "250%"], "answer": ["B"], "analysis": "0.25 × 100% = 25%。"}
-  ]
-}

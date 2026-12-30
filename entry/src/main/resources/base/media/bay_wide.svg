@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="248" viewBox="0 0 780 248">
+  <defs>
+    <linearGradient id="back" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop stop-color="#07554f"/><stop offset="1" stop-color="#158e81"/>
+    </linearGradient>
+    <linearGradient id="land" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop stop-color="#368d7b"/><stop offset="1" stop-color="#7fcbb0"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop stop-color="#118174"/><stop offset="1" stop-color="#094f50"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(388 0)">
+  <rect x="-388" width="780" height="248" fill="url(#back)"/>
+  <g fill="none" stroke="#ceffe6" stroke-opacity=".12" stroke-width=".8">
+    <circle cx="321" cy="105" r="73"/><circle cx="321" cy="105" r="94"/><circle cx="321" cy="105" r="117"/>
+  </g>
+  <circle cx="321" cy="105" r="33" fill="#ffdc97"/>
+  <path d="M108 200 Q231 163 275 130 T338 109 Q365 117 392 82V212H108Z" fill="url(#land)"/>
+  <path d="M156 207 Q237 136 280 143T352 131Q375 116 392 116V218H156Z" fill="#2aa395"/>
+  <path d="M-388 229 Q-246 193 -128 215 T0 206 Q60 178 111 190 Q165 201 212 176 Q275 139 345 156 Q374 163 392 152V248H-388Z" fill="#64c9b1"/>
+  <path d="M-388 234 Q-244 205 -141 222 T0 212 Q60 184 130 197T265 177Q317 156 392 171V248H-388Z" fill="#219588"/>
+  <path d="M-388 245 Q-225 214 -154 230 T0 215 Q70 200 160 218 Q228 235 309 199 T392 197V248H-388Z" fill="url(#front)"/>
+  <g fill="none" stroke-linecap="round" stroke-width="1.8">
+    <path d="M242 55q7-2 11 4q3-7 9-8m12-12q5 0 8 4q2-5 6-6" stroke="#c6eee1"/>
+    <path d="M304 164h22m7 0h8m-24 7h13m-46 14h22m-57 13h25" stroke="#f3edbe"/>
+    <path d="M194 207h20m-2-5h24m83-20h12m8 2h10m-55 28h29m-47 10h13" stroke="#98dec9"/>
+  </g>
+  <g transform="translate(224 111)">
+    <path d="M2 66h62l-13 10H15Z" fill="#073f42"/>
+    <path d="M34 2v58H4Z" fill="#fff7df"/><path d="M39 18v42h21Z" fill="#c5f6e9"/>
+    <path d="M34 2h-15l15 7Z" fill="#ffb474"/>
+  </g>
+  <path d="M360 239q18-26 32-22v31h-59Z" fill="#0a4748"/>
+</g></svg>

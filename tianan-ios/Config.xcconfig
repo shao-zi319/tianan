@@ -1,3 +1,0 @@
-// Keep deployment settings in an untracked local override.
-TIANAN_ORIGIN =
-#include? "Local.xcconfig"
