@@ -6,12 +6,24 @@
 
 ## 仓库内容
 
-| 目录 | 当前状态 | 技术与用途 |
+| 目录或分支 | 当前状态 | 技术与用途 |
 | --- | --- | --- |
 | [tianan-harmonyos](tianan-harmonyos/) | 已提供源码 · 1.0.4 | ArkTS、ArkUI，手机和平板共用一个 entry 模块 |
 | [tianan-server](tianan-server/) | 已提供源码 | Python 3.11、SQLite、Pillow，包含移动 API 和本机网页后台 |
 | [tianan-android](tianan-android/) | 已提供源码 · 1.0.4 | Java 和 WebView，支持手机、平板、个人题库 AI 导入和手写笔 |
 | [tianan-ios](tianan-ios/) | 已提供源码 · 1.1.0 | Swift、UIKit 和 WKWebView，支持 iPhone、iPad、个人题库 AI 导入和 Apple Pencil |
+| [题岸 Offline](https://github.com/shao-zi319/tianan/tree/offline) | 独立分支 · 1.7.0 | HarmonyOS 手机和平板，支持本机题库、学习计划与复习日程 |
+
+## 题岸 Offline（HarmonyOS）
+
+想用自己的试卷安排复习，可以直接使用 **题岸 Offline**。无需部署题岸服务端、注册账号或配置模型。打开应用后，在首页点「定量分析」试做五道示例题，或从「题库」导入 Markdown、JSON、CSV 试卷。
+
+在「计划 → 新建目标」中选好试卷和时间，应用会按天安排练习。交卷后可以回看错题、跟踪进度和调整复习日程。试卷、作答、笔迹和学习记录保存在本机。需要时，也可以连接远端题库下载试卷，或配置自己的模型辅助规划、出题和复核。
+
+源码位于独立分支。用 DevEco Studio 直接打开所选分支的根目录即可。
+
+- [开发分支 `offline`](https://github.com/shao-zi319/tianan/tree/offline) · 包含使用图解、构建说明和测试方法
+- [1.7.0 版本分支](https://github.com/shao-zi319/tianan/tree/offline-v1.7.0) · [1.0.0 历史版本](https://github.com/shao-zi319/tianan/tree/offline-v1.0.0)
 
 ## 可以怎样使用
 
