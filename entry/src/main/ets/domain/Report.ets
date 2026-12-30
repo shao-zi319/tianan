@@ -1,7 +1,7 @@
-import { current, Space, Edition, Session, ResponseItem, Activity, Note, Topic, activePlan, Task, topicTitle } from './Types';
-import { score, answered, evidence, Evidence, summarize, Mastery } from './Practice';
+import { Space, Edition, Session, Activity, activePlan, Task, topicTitle } from './Types';
+import { answered, evidence, summarize } from './Practice';
 import { available } from './Bank';
-import { dateKey, plusDays, proportion, stamp } from './Common';
+import { dateKey, plusDays, proportion } from './Common';
 import { credit } from '../model/Feedback';
 import { questionName } from '../model/Validation';
 

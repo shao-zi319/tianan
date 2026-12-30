@@ -1,10 +1,10 @@
 import { context, decode } from '../services/Files';
 import { Workspace } from '../services/Workspace';
-import { current, Space, SpaceHeader, Topic, Preferences, Session, Source, Job, newSpace } from '../domain/Types';
-import { copy, dateKey, stamp, uid } from '../domain/Common';
-import { Payload, expectedFiles } from '../domain/Integrity';
-import { exportBackup, readBackup, restoreBackup } from '../services/Backup';
-import { Action, Choice, Hint, ItemRow, LineText, Metric, SectionTitle, SwitchRow, panel, ink, accent, pale } from './Controls';
+import { current, Space, SpaceHeader, Topic, Session, newSpace } from '../domain/Types';
+import { copy, stamp, uid } from '../domain/Common';
+import { expectedFiles } from '../domain/Integrity';
+import { BackupPreview, exportBackup, readBackup, restoreBackup } from '../services/Backup';
+import { Action, Choice, Hint, ItemRow, LineText, Metric, SectionTitle, SwitchRow, panel, ink, accent } from './Controls';
 
 function outline(s: Space): string {
   return current(s).topics.length + ' 个知识点 · ' + s.papers.length + ' 套题库 · ' + s.sources.length + ' 份资料\n' +
@@ -21,7 +21,8 @@ function diskUse(s: Space): string {
 export struct Profile {
   @ObjectLink ws: Workspace;
   @Prop dark: boolean = false;
-  @State loaded: Payload | undefined = undefined;
+  @State loaded: BackupPreview | undefined = undefined;
+  @State legacyJson: boolean = false;
   @State notice: string = '';
   @State noticeName: string = '题岸 Offline';
   private notices: string[] = ['题岸 Offline', 'KaTeX', '数学字体', 'Marked', 'PDF.js'];
@@ -66,7 +67,7 @@ export struct Profile {
 
   private async backup(): Promise<void> {
     await this.ws.run('正在打包并校验附件', async () => {
-      if (await exportBackup(this.ws.space)) this.ws.toast('已导出完整空间，请妥善保管文件。');
+      if (await exportBackup(this.ws.space, this.legacyJson)) this.ws.toast('已导出完整空间，请妥善保管文件。');
     });
   }
 
@@ -136,7 +137,7 @@ export struct Profile {
     ItemRow({title: '偏好设置', value: this.ws.prefs.theme, icon: $r('app.media.ic_moon'), dark: this.dark,
       onTap: () => this.ws.go('偏好设置')})
     SectionTitle({title: '可选 AI 服务', dark: this.dark})
-    ItemRow({title: '模型设置', subtitle: '自带 API · 连接、用量与预算', dark: this.dark,
+    ItemRow({title: '模型设置', subtitle: this.ws.models.paused ? '所有模型请求已暂停' : '自带 API · 连接、用量与预算', dark: this.dark,
       icon: $r('app.media.ic_settings'), onTap: () => this.ws.go('模型设置')})
     if (this.ws.hasSpace()) {
       ItemRow({title: '任务中心', subtitle: '生成、暂停和恢复', dark: this.dark, icon: $r('app.media.ic_clock'),
@@ -180,7 +181,7 @@ export struct Profile {
       Column({space: 10}) {
         LineText({text: this.loaded.space.title, dark: this.dark, tone: 'ink', scaleVp: 20})
         LineText({text: outline(this.loaded.space), dark: this.dark})
-        LineText({text: '共 ' + this.loaded.files.length + ' 个附件 · ' + diskUse(this.loaded.space), dark: this.dark})
+        LineText({text: '共 ' + this.loaded.count + ' 个附件 · ' + diskUse(this.loaded.space), dark: this.dark})
       }.padding(18).borderRadius(18).backgroundColor(panel(this.dark)).width('100%')
       Hint({text: '仅导入可信来源的备份。恢复将创建独立空间，保留现有同名空间。不会自动继续模型请求。', dark: this.dark})
       Action({label: '确认恢复为新空间', dark: this.dark, onTap: () => { this.restore(); }})
@@ -195,10 +196,13 @@ export struct Profile {
         }.padding(18).borderRadius(18).backgroundColor(panel(this.dark)).width('100%')
         Hint({text: '备份含资料原件、作答笔迹和导师对话，未加密。请保存到安全位置。模型连接、API 密钥和偏好设置不会导出。',
           warning: true, dark: this.dark})
+        SwitchRow({title: '兼容 JSON 格式', note: this.legacyJson ? '导出 .tianan.json，单包 64 MiB，附件合计最多 32 MiB。' :
+          '默认导出 .tianan，逐份写入原件，单包最多 512 MiB，记录与清单最多 64 MiB。', dark: this.dark,
+          active: this.legacyJson, change: (v: boolean) => { this.legacyJson = v; }})
         Action({label: '导出空间备份', dark: this.dark, tag: 'backup-export', onTap: () => { this.backup(); }})
       }
       SectionTitle({title: '从文件恢复', dark: this.dark})
-      LineText({text: '选择 .tianan.json 文件，预览后再确认。支持 64 MiB 以内的备份，附件合计至多 32 MiB。', dark: this.dark})
+      LineText({text: '选择 .tianan 或 .tianan.json 文件，校验内容并预览后再确认。', dark: this.dark})
       Action({label: '选择本机备份', kind: this.ws.hasSpace() ? 'soft' : 'primary', dark: this.dark, tag: 'backup-open',
         onTap: () => { this.inspect(); }})
       SectionTitle({title: '存储整理', dark: this.dark})

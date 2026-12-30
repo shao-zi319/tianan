@@ -263,6 +263,9 @@ function nextEvidence(a: ResponseItem, previous?: Evidence): Evidence {
   } else {
     e.wrong = false;
     if (!independent) {
+      // Keep the historical score, but require a fresh unaided attempt before claiming mastery.
+      e.delayed = false;
+      e.lastIndependent = '';
       e.interval = 1;
     } else if (e.lastIndependent && a.date >= e.due && a.date > e.lastIndependent) {
       e.delayed = true;
@@ -293,30 +296,34 @@ export function evidence(s: Space): Map<string, Evidence> {
 
 export function summarize(s: Space, day: string = dateKey()): Mastery[] {
   const index = evidence(s);
-  const rows = available(s);
-  return current(s).topics.map((topic: Topic): Mastery => {
+  const rows = new Map<string, Mastery>();
+  for (const topic of current(s).topics) {
     const m: Mastery = { topic: topic.id, label: '未诊断', samples: 0, right: 0, variants: 0,
       assisted: 0, due: 0, wrong: 0, delayed: 0 };
-    rows.forEach((q: Edition) => {
-      if (q.topics.length !== 1 || q.topics[0] !== topic.id) return;
-      const ev = index.get(q.key);
-      if (!ev) return;
-      m.samples += ev.samples;
-      m.assisted += ev.assisted;
-      m.right += ev.right;
-      if (ev.wrong) m.wrong++;
-      if (ev.right && !ev.wrong) m.variants++;
-      if (ev.delayed && !ev.wrong) m.delayed++;
-      if (ev.due <= day) m.due++;
-    });
+    rows.set(topic.id, m);
+  }
+  for (const q of available(s)) {
+    if (q.topics.length !== 1) continue;
+    const m = rows.get(q.topics[0]);
+    const ev = index.get(q.key);
+    if (!ev || !m) continue;
+    m.samples += ev.samples;
+    m.assisted += ev.assisted;
+    m.right += ev.right;
+    if (ev.wrong) m.wrong++;
+    if (ev.lastIndependent && !ev.wrong) m.variants++;
+    if (ev.delayed && !ev.wrong) m.delayed++;
+    if (ev.due <= day) m.due++;
+  }
+  rows.forEach((m: Mastery) => {
     if (m.wrong > 0) m.label = '需巩固';
     else if (m.due > 0) m.label = '待复习';
     else if (m.variants >= 2 && m.delayed >= 2 && m.right >= 4) m.label = '稳定掌握';
     else if (m.variants >= 2 && m.right >= 2) m.label = '初步掌握';
     else if (m.right || m.assisted) m.label = '待验证';
     else if (m.samples) m.label = '学习中';
-    return m;
   });
+  return Array.from(rows.values());
 }
 
 export function candidates(s: Space, filter: Selection, day: string = dateKey(), diagnose: boolean = false): Edition[] {

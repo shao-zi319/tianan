@@ -21,7 +21,7 @@
   <path d="M0 212 Q60 184 130 197T265 177Q317 156 392 171V248H0Z" fill="#219588"/>
   <path d="M0 215 Q70 200 160 218 Q228 235 309 199 T392 197V248H0Z" fill="url(#front)"/>
   <g fill="none" stroke-linecap="round" stroke-width="1.8">
-    <path d="M242 55q7-2 11 4q3-7 9-8m12-12q5 0 8 4q2-5 6-6" stroke="#c6eee1"/>
+    <path d="M307 53q7-2 11 4q3-7 9-8m12-12q5 0 8 4q2-5 6-6" stroke="#c6eee1"/>
     <path d="M304 164h22m7 0h8m-24 7h13m-46 14h22m-57 13h25" stroke="#f3edbe"/>
     <path d="M194 207h20m-2-5h24m83-20h12m8 2h10m-55 28h29m-47 10h13" stroke="#98dec9"/>
   </g>

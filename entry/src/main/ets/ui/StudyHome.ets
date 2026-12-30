@@ -1,17 +1,18 @@
 import { Workspace } from '../services/Workspace';
 import { daily, DayPlan } from '../domain/Planner';
-import { current, newSpace, Session, Task, Topic, activePlan, Space, Activity } from '../domain/Types';
-import { selection, candidates, score, summarize, Mastery } from '../domain/Practice';
+import { current, newSpace, Session, Task, Topic, Space, Activity } from '../domain/Types';
+import { selection, candidates, summarize, Mastery } from '../domain/Practice';
 import { available, coverage, Coverage } from '../domain/Bank';
-import { shortDay, dateKey, brief, proportion } from '../domain/Common';
+import { shortDay } from '../domain/Common';
 import { PracticeWaves } from '../pages/ShoreFlow';
-import { SectionTitle, Action, ItemRow, LineText, Metric, Hint, Icon, ink, dim, accent, panel, pale, edge } from './Controls';
+import { SectionTitle, Action, ItemRow, LineText, Metric, Hint, Icon, ink, accent, panel, pale } from './Controls';
 
 @Component
 export struct StudyHome {
   @ObjectLink @Watch('refresh') ws: Workspace;
   @Prop dark: boolean = false;
   @Prop wide: boolean = false;
+  @Prop across: boolean = false;
   @State agenda: DayPlan = daily(newSpace());
   @State resume: Session | undefined = undefined;
   @State ready: number = 0;
@@ -76,21 +77,28 @@ export struct StudyHome {
   }
 
   @Builder
+  Illustration() {
+    Image(this.across ? $r('app.media.bay_wide') : $r('app.media.bay'))
+      .width('100%').height('100%').objectFit(ImageFit.Cover).draggable(false).accessibilityLevel('no')
+  }
+
+  @Builder
   Welcome() {
-    Stack({alignContent: Alignment.Start}) {
-      Image(this.wide ? $r('app.media.bay_wide') : $r('app.media.bay')).objectFit(ImageFit.Fill)
-        .width('100%').aspectRatio(this.wide ? 3.14 : 1.53).constraintSize({minHeight: this.wide ? 269 : 226})
-        .draggable(false).accessibilityLevel('no')
-      Column({space: this.wide ? 18 : 10}) {
-        Text('从一个目标开始').fontSize(this.wide ? 36 : 25).fontWeight(FontWeight.Bold).fontColor(Color.White)
-        Text(this.wide ? '选好方向，安排每天的学习，用练习检验掌握程度。' : '选好方向，安排每天的学习，\n用练习检验掌握程度。')
-          .fontSize(this.wide ? 18 : 15).fontColor('#DBF8EF').lineHeight(this.wide ? 28 : 23)
-        Row() {
-          Action({label: '新建学习目标', kind: 'white', compact: !this.wide, onTap: () => this.ws.go('新建目标')})
-        }.width(this.wide ? 171 : 130).margin({top: 13})
-      }.width(this.wide ? '65%' : '87%').alignItems(HorizontalAlign.Start)
-        .padding({left: this.wide ? 42 : 21, right: 10, bottom: 24})
-    }.width('100%').borderRadius(23).clip(true)
+    // Let the content determine height when the user enlarges text. The illustration is decorative.
+    Column({space: this.wide ? 18 : 10}) {
+      Text('从一个目标开始').fontWeight(FontWeight.Bold).fontColor(Color.White)
+        .maxLines(1).minFontSize(this.wide ? 23 : 18).maxFontSize(this.wide ? 36 : 25)
+      Text(this.wide ? '选好方向，安排每天的学习，用练习检验掌握程度。' :
+        (this.across ? '安排每天的学习，用练习检验掌握程度。' : '安排每日学习，\n练习后及时复盘。'))
+        .fontSize(this.wide ? 18 : 15).fontColor('#DBF8EF').lineHeight(this.wide ? 28 : 23)
+      Row() {
+        Action({label: '新建学习目标', kind: 'white', compact: !this.wide, onTap: () => this.ws.go('新建目标')})
+      }.width(this.wide ? 178 : 165).margin({top: this.across && !this.wide ? 3 : 13})
+    }.width('100%').alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Center)
+      .padding({left: this.wide ? 42 : 21, right: this.across ? '34%' : '12%', top: 16, bottom: this.across ? 17 : 32})
+      .constraintSize({minHeight: this.wide ? 309 : (this.across ? 191 : 232)})
+      .backgroundColor('#07554F').background(this.Illustration())
+      .borderRadius(23).clip(true)
   }
 
   @Builder
@@ -222,6 +230,10 @@ export struct StudyHome {
           .width('100%').style({strokeWidth: 8}).color(accent(this.dark)).backgroundColor(pale(this.dark))
         LineText({text: '稳定掌握 ' + this.stable + ' 个 · ' + (this.gaps ? '题库还缺 ' + this.gaps + ' 题' : '查看知识点覆盖'), dark: this.dark})
       }.padding(18).borderRadius(18).backgroundColor(panel(this.dark)).width('100%').onClick(() => this.ws.go('知识结构'))
+      if (!this.wide && this.total > 0 && this.ready > 0) {
+        ItemRow({title: '基线诊断', subtitle: '优先从不同知识点抽题，了解当前水平', dark: this.dark,
+          icon: $r('app.media.ic_review'), onTap: () => this.ws.compose('诊断')})
+      }
       ItemRow({title: 'AI 导师', subtitle: '提问、查看会话与整理笔记', icon: $r('app.media.ic_review'),
         dark: this.dark, onTap: () => this.ws.go('导师会话')})
       if (this.agenda.cards > 0) {
@@ -244,7 +256,7 @@ export struct StudyHome {
           }.layoutWeight(3)
           Column({space: 15}) {
             this.Overview()
-            ItemRow({title: '基线诊断', subtitle: '从不同知识点各抽取一道练习', dark: this.dark,
+            ItemRow({title: '基线诊断', subtitle: '优先从不同知识点抽题，了解当前水平', dark: this.dark,
               icon: $r('app.media.ic_review'), onTap: () => this.ws.compose('诊断')})
           }.layoutWeight(2)
         }.width('100%').alignItems(VerticalAlign.Top)

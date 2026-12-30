@@ -4,8 +4,8 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 const root = '../entry/src/main/ets/domain/'
 const {newSpace,newGoal,newTopic,current}=await import(root+'Types.ets')
-const {dateKey,plusDays,validDay}=await import(root+'Common.ets')
-const {draftPlan,activation,activate,capacity,dayOverride,daily,markLearned,orderTopics,version,restorePlan}=await import(root+'Planner.ets')
+const {dateKey,plusDays,validDay,untilNextDay}=await import(root+'Common.ets')
+const {draftPlan,activate,capacity,dayOverride,daily,markLearned,orderTopics,version,restorePlan}=await import(root+'Planner.ets')
 const {available,decodePaper,importPaper,info,saveQuestion,questionMeta}=await import(root+'Bank.ets')
 const {compose,selection,createSession,choose,finish,evidence,summarize,score,rateAnswer,toggleFavorite}=await import(root+'Practice.ets')
 const example=readFileSync(new URL('../标准题库示例.md',import.meta.url),'utf8')
@@ -284,4 +284,69 @@ test('计划对比使用稳定编号区分更名与新增，期限和请假均�
   activate(s,b,p)
   assert.equal(changesSince(s,original,p).join('\n'),diff)
   assert.equal(v.topics[1].title,'算术平均值')
+})
+
+test('新近的提示或错误不能激活旧的独立掌握证据，需重新独立完成和延迟复习',()=>{
+  const {s,a,qs}=lesson()
+  const mark=(row,d,assisted=false,wrong=false)=>{
+    const r=createSession(s,[row],'检验','刷题',false,'',0,today(d))
+    r.items[0].assisted=assisted
+    r.items[0].picked=wrong?[0]:row.answer.map(x=>x.charCodeAt(0)-65)
+    finish(s,r,today(d))
+  }
+  const state=d=>summarize(s,plusDays(start,d)).find(m=>m.topic===a.id)
+  for (const q of qs.slice(0,2)){mark(q,0);mark(q,1)}
+  assert.equal(state(1).label,'稳定掌握')
+  mark(qs[0],2,true)
+  assert.equal(state(2).right,4)
+  assert.equal(state(2).variants,1)
+  assert.equal(state(2).delayed,1)
+  assert.equal(state(2).label,'待验证')
+  mark(qs[0],3,false,true)
+  assert.equal(state(3).label,'需巩固')
+  mark(qs[0],4,true)
+  assert.equal(state(4).variants,1)
+  mark(qs[0],5)
+  assert.equal(state(5).variants,2)
+  assert.equal(state(5).delayed,1)
+  mark(qs[0],6)
+  mark(qs[1],6)
+  assert.equal(state(6).label,'稳定掌握')
+})
+
+test('覆盖矩阵对多知识点计次，按来源去重，屏蔽题与未审核题均不能补缺口',async()=>{
+  const {coverage}=await import(root+'Bank.ets')
+  const {s,a,b,qs}=lesson()
+  a.target=6
+  b.target=3
+  a.source='one'
+  qs[0].topics.push(b.id)
+  qs[1].topics.push(b.id)
+  qs[1].level=2
+  qs[2].level=3
+  qs[0].citation='one'
+  qs[1].citation='two'
+  qs[3].verified=false
+  s.excluded.push(qs[4].key)
+  const [cb,ca]=coverage(s)
+  assert.equal(cb.topic.id,b.id)
+  assert.deepEqual([cb.ready,cb.gap,cb.pending,cb.sources],[2,1,0,2])
+  assert.deepEqual([ca.ready,ca.gap,ca.pending,ca.sources],[3,3,2,2])
+  assert.deepEqual(ca.byLevel,[1,1,1])
+  assert.deepEqual(ca.byType,[1,1,1,0,0])
+  s.papers[0].archived=true
+  assert.deepEqual(coverage(s).map(row=>row.ready),[0,0])
+})
+
+test('日期刷新以本机下一次午夜为准，覆盖跨月、跨年、闰日和夏令时边界',()=>{
+  for(const [yy,mm,dd] of [[2028,1,28],[2028,1,29],[2026,11,31],[2026,2,8],[2026,10,1]]){
+    for(const h of [0,3,11,23]){
+      const now=new Date(yy,mm,dd,h,59,59,997).getTime()
+      const wait=untilNextDay(now)
+      assert.ok(wait>0)
+      assert.equal(now+wait,new Date(yy,mm,dd+1).getTime())
+      assert.equal(dateKey(now),dateKey(now+wait-1))
+      assert.equal(dateKey(now+wait),plusDays(dateKey(now),1))
+    }
+  }
 })

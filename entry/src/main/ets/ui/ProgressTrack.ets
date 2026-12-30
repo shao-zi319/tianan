@@ -1,7 +1,7 @@
 import { curves } from '@kit.ArkUI';
 import { progressIndex } from '../model/Feedback';
 import { ResponseItem } from '../domain/Types';
-import { accent, edge, ink, panel, danger, warn } from './Controls';
+import { accent, edge, ink, panel, danger } from './Controls';
 
 @Component
 export struct ProgressTrack {

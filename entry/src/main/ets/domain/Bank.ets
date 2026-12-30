@@ -282,14 +282,32 @@ export interface Coverage {
 }
 
 export function coverage(s: Space): Coverage[] {
-  const rows = currentQuestions(s);
   const excluded = new Set<string>(s.excluded);
-  return current(s).topics.map((t: Topic): Coverage => {
-    const relevant = rows.filter((q: Edition) => q.topics.includes(t.id));
-    const good = relevant.filter((q: Edition) => q.verified && !excluded.has(q.key));
-    return { topic: t, ready: good.length, pending: relevant.length - good.length,
-      gap: Math.max(0, t.target - good.length), byLevel: [1, 2, 3].map((n: number) => good.filter((q: Edition) => q.level === n).length),
-      byType: TYPES.map((kind: string) => good.filter((q: Edition) => q.type === kind).length),
-      sources: unique(relevant.map((q: Edition) => q.citation).concat([t.source]).filter((id: string) => !!id)).length };
+  const rows = new Map<string, Coverage>();
+  const sources = new Map<string, Set<string>>();
+  for (const t of current(s).topics) {
+    const row: Coverage = { topic: t, ready: 0, pending: 0, gap: t.target, byLevel: [0, 0, 0],
+      byType: TYPES.map(() => 0), sources: 0 };
+    rows.set(t.id, row);
+    sources.set(t.id, new Set<string>(t.source ? [t.source] : []));
+  }
+  for (const q of currentQuestions(s)) {
+    const ready = q.verified && !excluded.has(q.key);
+    const type = TYPES.indexOf(q.type);
+    for (const id of q.topics) {
+      const row = rows.get(id);
+      if (!row) continue;
+      if (q.citation) sources.get(id)?.add(q.citation);
+      if (ready) {
+        row.ready++;
+        row.byLevel[q.level - 1]++;
+        row.byType[type]++;
+      } else row.pending++;
+    }
+  }
+  rows.forEach((row: Coverage, id: string) => {
+    row.gap = Math.max(0, row.topic.target - row.ready);
+    row.sources = sources.get(id)?.size || 0;
   });
+  return Array.from(rows.values());
 }

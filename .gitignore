@@ -30,6 +30,7 @@ build/
 *.db*
 *.backup.json
 *.tianan.json
+*.tianan
 *.bundle
 *.zip
 *.tmp

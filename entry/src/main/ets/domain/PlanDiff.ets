@@ -1,4 +1,4 @@
-import { DayOverride, Goal, GoalVersion, Plan, Space, Task, Topic } from './Types';
+import { DayOverride, Goal, GoalVersion, Plan, Space, Topic } from './Types';
 import { WEEK, brief } from './Common';
 
 // Compare the actual snapshots by stable topic ID. A title edit does not count as a new subject.

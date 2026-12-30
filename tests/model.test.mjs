@@ -73,3 +73,20 @@ test('JSON and fragmented SSE enforce completion, reject credential echoes and i
   assert.match(httpMessage(401),/鉴权/)
   assert.match(httpMessage(403),/鉴权/)
 })
+
+test('暂停模型后阻止所有用途的请求预留，重启保留开关和连接，恢复不自动计费',()=>{
+  const p=m.validatedProfile({...m.profile(),label:'本地测试',model:'text',endpoint:'https://example.org'})
+  const book=m.registerProfile(m.modelBook(),p)
+  book.paused=true
+  const restarted=JSON.parse(JSON.stringify(book))
+  for(const kind of ['测试连接','AI 导师','AI 规划','AI 出题']) {
+    assert.throws(()=>m.beginCall(restarted,p.id,kind),/已暂停/)
+  }
+  assert.deepEqual(restarted,book)
+  assert.equal(m.provider(restarted).id,p.id)
+  restarted.paused=false
+  m.requireModelAccess(restarted)
+  assert.equal(restarted.recent.length,0)
+  m.beginCall(restarted,p.id,'测试连接')
+  assert.equal(m.remaining(m.provider(restarted)),p.daily-1)
+})

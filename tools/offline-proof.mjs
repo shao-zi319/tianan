@@ -7,9 +7,12 @@ import assert from 'node:assert/strict'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const temp = resolve(root, '.local')
-const out = join(temp, 'offline-proof')
+const profile = JSON.parse(readFileSync(join(root, 'build-profile.json5'), 'utf8'))
+assert.deepEqual(profile.app.signingConfigs, [], 'Generate the proof project from unsigned sources')
+let name = 'offline-proof'
 if (existsSync(temp)) assert.ok(!lstatSync(temp).isSymbolicLink())
-if (existsSync(out)) throw new Error('The proof copy already exists. Choose a new empty project folder before running again.')
+for (let run = 2; existsSync(join(temp, name)); run++) name = 'offline-proof-' + run
+const out = join(temp, name)
 mkdirSync(join(out,'entry'), { recursive: true })
 const files = ['AppScope','build-profile.json5','hvigor','hvigorfile.ts','oh-package.json5',
   'entry/build-profile.json5','entry/hvigorfile.ts','entry/oh-package.json5','entry/src/main']
@@ -30,4 +33,4 @@ replace('entry/src/main/module.json5', c=>{
 for(const f of ['AppScope/resources/base/element/string.json','entry/src/main/resources/base/element/string.json']){
   replace(f,c=>{ c.string[0].value='题岸 本地验证' })
 }
-console.log('Generated .local/offline-proof, bundle com.tianan.offline.proof, no requested permissions.')
+console.log('Generated .local/' + name + ', bundle com.tianan.offline.proof, no requested permissions.')

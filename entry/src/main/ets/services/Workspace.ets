@@ -1,8 +1,7 @@
 import { recoverJobs } from '../domain/Jobs';
 import { ModelBook, modelBook } from '../domain/Model';
 import { dateKey, uid, copy, messageOf, requireThat, UserError } from '../domain/Common';
-import { Preferences, preferences, Space, SpaceHeader, newSpace, current, Session, Edition,
-  Note, Job, Batch, Topic, GoalVersion } from '../domain/Types';
+import { Preferences, preferences, Space, SpaceHeader, newSpace, Session, Edition, Note, GoalVersion } from '../domain/Types';
 import { StudyRepository } from './StudyRepository';
 import { expectedFiles } from '../domain/Integrity';
 import { collectOrphans } from './Backup';
@@ -84,8 +83,8 @@ export class Workspace {
       }
       this.ready = true;
       this.scheduleExams();
-    } catch (_) {
-      this.error = '无法打开学习数据。请确认存储空间充足后重试，原有记录会保留。';
+    } catch (e) {
+      this.error = e instanceof UserError ? e.message : '无法打开学习数据。请确认存储空间充足后重试，原有记录会保留。';
     }
   }
 
@@ -258,9 +257,9 @@ export class Workspace {
         return;
       }
       this.space = selected;
-      this.recoverJobs();
       this.clearContext();
       this.go('学习');
+      this.recoverJobs();
     } catch (_) { this.toast('暂时无法打开这个空间，请检查本机数据。'); }
   }
 
@@ -283,7 +282,9 @@ export class Workspace {
       this.space = prefs.active ? this.repo.read(prefs.active) : newSpace();
       this.clearContext();
       this.go('学习');
-      try { this.cleanup(); } catch (_) {}
+      this.recoverJobs();
+      try { this.cleanup(); }
+      catch (_) { this.toast('已移除空间，可稍后清理未引用附件。'); return; }
       this.toast('已移除学习空间');
     } catch (e) { this.fail(e as Error); }
   }

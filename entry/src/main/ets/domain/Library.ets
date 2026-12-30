@@ -1,4 +1,4 @@
-import { Source, Chunk, Space, Note, Topic, current, Edition, ChatTurn, GoalVersion, Job, Batch } from './Types';
+import { Source, Chunk, Space, Note, Topic, Edition, ChatTurn, GoalVersion, Job, Batch } from './Types';
 import { normalized, uid, requireThat, UserError, brief, unique, dateKey, plusDays } from './Common';
 import { textMatches } from './TextIndex';
 import { nextCard } from './Practice';

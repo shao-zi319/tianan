@@ -35,10 +35,12 @@ export class PdfText {
 
   // ArkWeb serializes the JavaScript return value as JSON, including string quotes.
   private async evaluate(code: string): Promise<string> {
-    const raw = await this.controller.runJavaScript(code);
-    const value = JSON.parse(raw) as string;
-    requireThat(typeof value === 'string', NOT_READY);
-    return value;
+    try {
+      const raw = await this.controller.runJavaScript(code);
+      const value = JSON.parse(raw) as string;
+      requireThat(typeof value === 'string', NOT_READY);
+      return value;
+    } catch (_) { throw new UserError(NOT_READY); }
   }
 
   private async read(data: ArrayBuffer, request: number, limit: number): Promise<string[]> {

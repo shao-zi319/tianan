@@ -1,12 +1,11 @@
-import { Space, SCHEMA, GoalVersion, Topic, Plan, Task, Paper, Edition, Session, ResponseItem,
-  Source, Chunk, Note, ChatTurn, Activity, Job, Batch, Usage, DayOverride, STATES, TYPES, MODES,
-  GOAL_TYPES, ORIGINS } from './Types';
+import { Space, SCHEMA, GoalVersion, Plan, Task, Paper, Edition, Session, ResponseItem, Source, Chunk,
+  Note, ChatTurn, Activity, Job, Batch, Usage, DayOverride, STATES, TYPES, MODES, GOAL_TYPES, ORIGINS } from './Types';
 import { StemImage } from '../model/Quiz';
 import { blankCount } from '../model/Feedback';
 import { questionIssue } from '../model/Validation';
 import { verdict, needsSelf, answered } from './Practice';
 import { validateGoal, orderTopics } from './Planner';
-import { requireThat, unique, validDay, UserError, bytesOf } from './Common';
+import { requireThat, validDay, UserError, bytesOf } from './Common';
 
 export interface FileRecord { digest: string; size: number; base64: string; }
 export interface Payload { space: Space; files: FileRecord[]; }
@@ -244,5 +243,29 @@ export function parsePayload(text: string): Payload {
   } catch (e) {
     if (e instanceof UserError) throw e;
     throw new UserError('备份内容无效或不完整，原空间未更改。');
+  }
+}
+
+export interface AssetEntry { digest: string; size: number; }
+export interface Directory { format: string; schema: number; space: Space; files: AssetEntry[]; }
+
+// Only content hashes enter the directory. Restore never passes a supplied path to the filesystem.
+export function parseDirectory(text: string): Directory {
+  try {
+    const d = JSON.parse(text) as Directory;
+    shape(d, 'sformat nschema ospace afiles');
+    requireThat(d.format === PACKAGE_FORMAT && d.schema === SCHEMA, '备份类型或版本不支持，请使用兼容版本。');
+    verifyRecords(d.space);
+    const expected = expectedFiles(d.space);
+    for (const f of d.files) {
+      shape(f, 'sdigest nsize');
+      check(f.size > 0 && f.size <= 16777216 && expected.get(f.digest) === f.size);
+      expected.delete(f.digest);
+    }
+    check(!expected.size);
+    return d;
+  } catch (e) {
+    if (e instanceof UserError) throw e;
+    throw new UserError('备份清单无效或不完整，原空间未更改。');
   }
 }

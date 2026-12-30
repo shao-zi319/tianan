@@ -5,7 +5,7 @@ import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { pdfService } from '@kit.PDFKit';
-import { UserError, requireThat } from '../domain/Common';
+import { UserError, requireThat, operationError } from '../domain/Common';
 import { SourceDraft, analyzeSource } from '../domain/Library';
 import { Source } from '../domain/Types';
 import { StemImage } from '../model/Quiz';
@@ -38,13 +38,16 @@ export function decode(data: ArrayBuffer): string {
 }
 
 export async function sha256(bytes: ArrayBuffer): Promise<string> {
-  try {
-    const md = cryptoFramework.createMd('SHA256');
-    await md.update({data: new Uint8Array(bytes)});
-    let hex = '';
-    (await md.digest()).data.forEach((n: number) => { hex += n.toString(16).padStart(2, '0'); });
-    return hex;
-  } catch (_) { throw new UserError('本机无法完成文件指纹校验，请检查系统服务。'); }
+  if (canIUse('SystemCapability.Security.CryptoFramework.MessageDigest')) {
+    try {
+      const md = cryptoFramework.createMd('SHA256');
+      await md.update({data: new Uint8Array(bytes)});
+      let hex = '';
+      (await md.digest()).data.forEach((n: number) => { hex += n.toString(16).padStart(2, '0'); });
+      return hex;
+    } catch (_) { throw new UserError('本机无法完成文件指纹校验，请检查系统服务。'); }
+  }
+  throw new UserError('此设备不支持资料导入与备份所需的文件指纹校验。');
 }
 
 export async function selectFiles(filter: string, count: number = 1): Promise<SelectionFile[]> {
@@ -53,29 +56,38 @@ export async function selectFiles(filter: string, count: number = 1): Promise<Se
 }
 
 export async function loadBytes(path: string, max: number): Promise<ArrayBuffer> {
-  const file = await fs.open(path, fs.OpenMode.READ_ONLY);
   try {
-    const size = (await fs.stat(file.fd)).size;
-    requireThat(size > 0 && size <= max, '文件为空或超过 ' + Math.round(max / MIB) + ' MiB，请分批处理。');
-    const bytes = new ArrayBuffer(size);
-    requireThat(await fs.read(file.fd, bytes) === size, '文件读取不完整。');
-    return bytes;
-  } finally { await fs.close(file); }
+    const file = await fs.open(path, fs.OpenMode.READ_ONLY);
+    try {
+      const size = (await fs.stat(file.fd)).size;
+      requireThat(size > 0 && size <= max, '文件为空或超过 ' + Math.round(max / MIB) + ' MiB，请分批处理。');
+      const bytes = new ArrayBuffer(size);
+      requireThat(await fs.read(file.fd, bytes) === size, '文件读取不完整。');
+      return bytes;
+    } finally { await fs.close(file); }
+  } catch (e) { throw operationError(e as Error, '文件不可读或已移走。请确认原文件可用，必要时重新选择。'); }
 }
 
 async function writeAll(path: string, bytes: ArrayBuffer, create: boolean): Promise<void> {
-  const file = await fs.open(path, fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC | (create ? fs.OpenMode.CREATE : 0));
   try {
-    requireThat(await fs.write(file.fd, bytes) === bytes.byteLength, '没有写入完整文件，请检查设备空间。');
-    await fs.fsync(file.fd);
-  } finally { await fs.close(file); }
+    const file = await fs.open(path, fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC | (create ? fs.OpenMode.CREATE : 0));
+    try {
+      requireThat(await fs.write(file.fd, bytes) === bytes.byteLength, '没有写入完整文件，请检查设备空间。');
+      await fs.fsync(file.fd);
+    } finally { await fs.close(file); }
+  } catch (e) { throw operationError(e as Error, '写入文件失败，请检查保存位置和可用空间。'); }
+}
+
+export async function saveDestination(name: string): Promise<string> {
+  const filename = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 200);
+  const uris = await new picker.DocumentViewPicker(context()).save({newFileNames: [filename]});
+  return uris[0] || '';
 }
 
 export async function saveBytes(name: string, bytes: ArrayBuffer): Promise<boolean> {
-  const filename = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 200);
-  const uris = await new picker.DocumentViewPicker(context()).save({newFileNames: [filename]});
-  if (!uris.length) return false;
-  await writeAll(uris[0], bytes, false);
+  const uri = await saveDestination(name);
+  if (!uri) return false;
+  await writeAll(uri, bytes, false);
   return true;
 }
 
@@ -84,8 +96,10 @@ export async function saveText(name: string, text: string): Promise<boolean> {
 }
 
 export async function checkRoom(size: number): Promise<void> {
-  const space = await statfs.getFreeSize(context().filesDir);
-  requireThat(space > size + MIB * 4, '可用空间不足，请释放空间后再导入。');
+  try {
+    const space = await statfs.getFreeSize(context().filesDir);
+    requireThat(space > size + MIB * 4, '可用空间不足，请释放空间后再导入。');
+  } catch (e) { throw operationError(e as Error, '无法确认设备剩余空间，请检查存储状态后再试。'); }
 }
 
 export async function storeBlob(digest: string, bytes: ArrayBuffer): Promise<void> {
@@ -109,14 +123,16 @@ export async function original(src: Source): Promise<ArrayBuffer> {
 }
 
 export async function imageInfo(bytes: ArrayBuffer, ink: boolean = false): Promise<image.ImageInfo> {
-  requireThat(bytes.byteLength <= (ink ? 3 : 2) * MIB, ink ? '笔迹图片过大。' : '题图超过 2 MiB。');
-  const source = image.createImageSource(bytes);
   try {
-    const info = await source.getImageInfo();
-    requireThat(['image/jpeg', 'image/png'].includes(info.mimeType) && (await source.getFrameCount()) === 1 &&
-      info.size.width > 0 && info.size.height > 0 && info.size.width <= 2048 && info.size.height <= 2048, ink ? '笔迹图片格式或尺寸无效。' : '题图格式或尺寸无效。');
-    return info;
-  } finally { await source.release(); }
+    requireThat(bytes.byteLength <= (ink ? 3 : 2) * MIB, ink ? '笔迹图片过大。' : '题图超过 2 MiB。');
+    const source = image.createImageSource(bytes);
+    try {
+      const info = await source.getImageInfo();
+      requireThat(['image/jpeg', 'image/png'].includes(info.mimeType) && (await source.getFrameCount()) === 1 &&
+        info.size.width > 0 && info.size.height > 0 && info.size.width <= 2048 && info.size.height <= 2048, ink ? '笔迹图片格式或尺寸无效。' : '题图格式或尺寸无效。');
+      return info;
+    } finally { await source.release(); }
+  } catch (e) { throw operationError(e as Error, '图片内容无效或编码不受支持。'); }
 }
 
 export async function selectImage(album: boolean): Promise<StemImage | undefined> {

@@ -1,7 +1,7 @@
 import { Space, current, GoalVersion, Topic, newTopic, Job, Batch, TYPES, DIFFICULTY } from './Types';
 import { requireThat, UserError, uid, copy, normalized, unique } from './Common';
-import { version, orderTopics } from './Planner';
-import { chunkOf, cite } from './Library';
+import { version } from './Planner';
+import { chunkOf } from './Library';
 import { RequestData, requestData } from './Protocol';
 
 export const PLAN_JOB: string = 'AI 规划';

@@ -1,5 +1,5 @@
-import { ChatTurn, Edition, ResponseItem, Session, Space, Topic, current, topicTitle } from './Types';
-import { brief, requireThat, stamp, uid } from './Common';
+import { ChatTurn, ResponseItem, Session, Space, topicTitle } from './Types';
+import { requireThat, stamp, uid } from './Common';
 import { RequestData, ChatMessage, requestData } from './Protocol';
 import { selectedText } from './PlanningAI';
 import { cite } from './Library';

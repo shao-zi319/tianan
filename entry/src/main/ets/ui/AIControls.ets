@@ -3,8 +3,8 @@ import { Chunk } from '../domain/Types';
 import { cite, searchChunks, chunkOf } from '../domain/Library';
 import { ModelProfile, hostLabel, remaining, provider } from '../domain/Model';
 import { brief } from '../domain/Common';
-import { RequestData, ChatMessage, inputEstimate } from '../domain/Protocol';
-import { Hint, ItemRow, Field, Action, LineText, SectionTitle, panel, ink, dim } from './Controls';
+import { RequestData, ChatMessage } from '../domain/Protocol';
+import { Hint, ItemRow, Field, Action, LineText, SectionTitle, panel, ink } from './Controls';
 
 @Component
 export struct ModelChoice {
@@ -20,9 +20,13 @@ export struct ModelChoice {
 
   build() {
     Column({space: 9}) {
-      ForEach(this.ws.models.profiles.filter((p: ModelProfile) => p.id === provider(this.ws.models, this.kind)?.id),
-        (p: ModelProfile) => { this.Current(p) }, (p: ModelProfile) => JSON.stringify(p))
-      if (!provider(this.ws.models, this.kind)) {
+      if (this.ws.models.paused) {
+        ItemRow({title: '所有模型请求已暂停', subtitle: '本地记录仍可使用。可在模型设置中恢复。', dark: this.dark,
+          icon: $r('app.media.ic_settings'), value: '设置', onTap: () => this.ws.go('模型设置')})
+      } else if (provider(this.ws.models, this.kind)) {
+        ForEach(this.ws.models.profiles.filter((p: ModelProfile) => p.id === provider(this.ws.models, this.kind)?.id),
+          (p: ModelProfile) => { this.Current(p) }, (p: ModelProfile) => JSON.stringify(p))
+      } else {
         ItemRow({title: '设置模型连接', subtitle: '需要自带兼容 API。其余学习功能可在本机使用。', dark: this.dark,
           icon: $r('app.media.ic_settings'), onTap: () => this.ws.go('模型设置')})
       }

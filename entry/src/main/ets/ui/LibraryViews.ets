@@ -1,6 +1,7 @@
 import { Workspace } from '../services/Workspace';
 import { Source, Chunk, Note, Topic, Space, current, newNote, topicTitle } from '../domain/Types';
-import { searchChunks, sourceOf, chunkOf, cite, references, deleteSource, CATEGORIES, archiveSource, sourceName, changeSourceLabel } from '../domain/Library';
+import { searchChunks, sourceOf, cite, references, deleteSource, CATEGORIES, archiveSource, sourceName,
+  changeSourceLabel } from '../domain/Library';
 import { brief, dateKey, stamp, normalized } from '../domain/Common';
 import { original, saveBytes } from '../services/Files';
 import { ReviewText } from '../pages/ReviewText';

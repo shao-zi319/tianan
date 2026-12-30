@@ -2,10 +2,10 @@ import { Workspace } from '../services/Workspace';
 import { saveConnection, deleteConnection, ask, runModel } from '../services/ModelRunner';
 import { ModelProvider } from '../services/ModelProvider';
 import { requestData, RequestData, inputEstimate } from '../domain/Protocol';
-import { ModelProfile, profile, provider, remaining, hostLabel, endpoint, validatedProfile, ModelBook } from '../domain/Model';
-import { copy, stamp, dateKey } from '../domain/Common';
+import { ModelProfile, profile, provider, remaining, endpoint } from '../domain/Model';
+import { copy, stamp } from '../domain/Common';
 import { Usage } from '../domain/Types';
-import { Action, Field, SwitchRow, ItemRow, SectionTitle, Hint, LineText, Choice, panel, ink, dim, accent } from './Controls';
+import { Action, Field, SwitchRow, ItemRow, SectionTitle, Hint, LineText, Choice, panel, ink, accent } from './Controls';
 
 export function requestSummary(p: ModelProfile, data: RequestData): string {
   return p.label + ' · ' + p.model + '\n' + p.endpoint + '\n预计输入约 ' + inputEstimate(data) + ' tokens，输出上限 ' +
@@ -69,6 +69,15 @@ export struct ModelSettings {
     if (kind === 'AI 出题') next.writing = id;
     try { this.ws.writeModels(next); }
     catch (e) { this.ws.fail(e as Error); }
+  }
+
+  private pauseRequests(value: boolean): void {
+    const next = copy(this.ws.models);
+    next.paused = value;
+    try {
+      this.ws.writeModels(next);
+      this.result = '';
+    } catch (e) { this.ws.fail(e as Error); }
   }
 
   private test(p: ModelProfile): void {
@@ -143,7 +152,7 @@ export struct ModelSettings {
       LineText({text: '今日可用 ' + remaining(p) + ' / ' + p.daily + ' 次 · ' + (p.credential ? '已存密钥' : '无密钥') +
         (p.stream ? ' · 流式对话' : ''), dark: this.dark, tone: 'accent'})
       Row({space: 8}) {
-        Action({label: '测试连接', dark: this.dark, kind: 'soft', onTap: () => this.test(p)}).layoutWeight(1)
+        Action({label: '测试连接', dark: this.dark, disabled: this.ws.models.paused, kind: 'soft', onTap: () => this.test(p)}).layoutWeight(1)
         Action({label: '编辑', kind: 'neutral', dark: this.dark, compact: true,
           onTap: () => this.ws.go('编辑模型', p.id)})
         Action({label: '删除', dark: this.dark, kind: 'danger', compact: true, onTap: () => this.remove(p)})
@@ -168,6 +177,9 @@ export struct ModelSettings {
 
   @Builder
   ListProfiles() {
+    SwitchRow({title: '暂停所有模型请求', dark: this.dark, active: this.ws.models.paused,
+      note: this.ws.models.paused ? '已暂停。不会发送请求或扣减次数，配置与历史记录保留。' :
+        '适用于本机所有空间，包括连接测试、规划、出题与导师。', change: (v: boolean) => this.pauseRequests(v)})
     if (this.result) { Hint({text: this.result, dark: this.dark}) }
     if (!this.ws.models.profiles.length) {
       SectionTitle({title: '使用自己的模型 API', dark: this.dark})
@@ -177,7 +189,7 @@ export struct ModelSettings {
       Action({label: '添加模型', dark: this.dark, onTap: () => this.ws.go('添加模型')}).layoutWeight(1)
       Action({label: '用量记录', kind: 'soft', dark: this.dark, onTap: () => this.ws.go('模型用量')}).layoutWeight(1)
     }.width('100%')
-    ForEach(this.ws.models.profiles, (p: ModelProfile) => { this.Connection(p) }, (p: ModelProfile) => JSON.stringify(p))
+    ForEach(this.ws.models.profiles, (p: ModelProfile) => { this.Connection(p) }, (p: ModelProfile) => JSON.stringify(p) + this.ws.models.paused)
     if (this.ws.models.profiles.length) {
       SectionTitle({title: '按任务选择连接', dark: this.dark})
       this.Routing('AI 规划', this.ws.models.planning)

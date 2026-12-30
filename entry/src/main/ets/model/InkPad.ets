@@ -1,3 +1,4 @@
+import { systemDateTime } from '@kit.BasicServicesKit';
 import { accentColor } from './Theme';
 import { AnimatorResult, UIContext } from '@kit.ArkUI';
 import { PanVelocity, ScrollAxis, resistEdge } from './InkScroll';
@@ -345,7 +346,9 @@ export class InkPad {
       this.stopViewMotion();
       return;
     }
-    const time = event.timestamp / 1000000;
+    let time: number;
+    try { time = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP); }
+    catch (_) { time = Date.now(); }
     // After a pinch, anchor the drag to the remaining finger, not the pinch midpoint.
     const contacts = event.type === TouchType.Up ?
       event.touches.filter((t: TouchObject) => !event.changedTouches.some((up: TouchObject) => up.id === t.id)) :

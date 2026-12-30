@@ -1,4 +1,4 @@
-// Coordinates are canvas vp, times are milliseconds. TouchEvent.timestamp is in ns.
+// Coordinates are canvas vp. Gesture sampling uses monotonic milliseconds.
 const DECAY_MS: number = 225;
 const RETURN_MS: number = 380;
 const EDGE_LIMIT: number = 44;

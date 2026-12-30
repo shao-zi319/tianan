@@ -1,5 +1,5 @@
 import { Workspace } from '../services/Workspace';
-import { ResponseItem, Session, Edition, Space, newSpace } from '../domain/Types';
+import { ResponseItem, Session, Edition, Space } from '../domain/Types';
 import { copy, pad } from '../domain/Common';
 import { sessionOf, choose, recordRating, finish, answered, answerText, toggleFavorite, scoreItems } from '../domain/Practice';
 import { editionOf } from '../domain/Bank';
@@ -7,7 +7,7 @@ import { InkPad } from '../model/InkPad';
 import { ProgressTrack } from './ProgressTrack';
 import { StudyQuestion } from './StudyQuestion';
 import { Handwriting } from './Handwriting';
-import { Action, Icon, LineText, ink, dim, panel, pale, accent, layer, edge, sand, warn, danger, rose } from './Controls';
+import { Action, Icon, LineText, ink, dim, panel, pale, accent, layer, sand, warn, danger, rose } from './Controls';
 
 class QuizPages implements IDataSource {
   private items: Edition[];

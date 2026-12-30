@@ -53,7 +53,7 @@ for(const [name,digest] of vendors){
 const allowedWeb=['pages/ReviewText.ets','ui/SourceImport.ets'].map(n=>ets+n)
 let transports=0, views=0
 for(const file of list){
-  assert.ok(!/(^|\/)(?:\.git|\.local|\.idea|\.hvigor|build|oh_modules|node_modules|\.env[^/]*|(?:local\.)?properties|local\.properties|signing|secrets)(?:\/|$)|\.(?:hap|hsp|har|app|bundle|sqlite3?|db|log|cer|key|pem|jks|keystore|pfx|p12|p7b|csr|tianan\.json|backup\.json)(?:\.|$)/i.test(file),'Private or generated path '+file)
+  assert.ok(!/(^|\/)(?:\.git|\.local|\.idea|\.hvigor|build|oh_modules|node_modules|\.env[^/]*|(?:local\.)?properties|local\.properties|signing|secrets)(?:\/|$)|\.(?:hap|hsp|har|app|bundle|sqlite3?|db|log|cer|key|pem|jks|keystore|pfx|p12|p7b|csr|tianan|backup\.json)(?:\.|$)/i.test(file),'Private or generated path '+file)
   assert.ok(!lstatSync(join(root,file)).isSymbolicLink(),'Symlink '+file)
   if(/\.(?:png|jpe?g|webp)$/i.test(file)) continue
   if(file.startsWith(raw) && vendors.has(file.slice(raw.length))) continue

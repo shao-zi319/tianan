@@ -61,3 +61,15 @@ test('拒绝畸形结构、题号、缺失答案和重复选项',()=>{
     assert.equal(s.papers.length,0)
   }
 })
+
+test('公开示例 CSV 和 JSON 能独立导入，混用时五类题目均可去重',()=>{
+  const read = ext=>decodePaper(readFileSync(new URL('../docs/examples/questions.'+ext, import.meta.url),'utf8'),'questions.'+ext)
+  const json=read('json'), csv=read('csv')
+  assert.deepEqual(json.questions.map(q=>q.type),TYPES)
+  assert.deepEqual(csv.questions,json.questions.map(q=>({reference:'',...q})))
+  for(const [first,other] of [[json,csv],[csv,json]]){
+    const space=newSpace()
+    assert.equal(importPaper(space,first,info()).keys.length,5)
+    assert.deepEqual(checkImport(space,other).repeated,[1,2,3,4,5])
+  }
+})

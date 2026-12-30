@@ -1,15 +1,15 @@
 import { Workspace } from '../services/Workspace';
-import { current, GoalVersion, Plan, Space, Task, Topic, activePlan, Activity, Edition, Note,
-  newNote, newTopic, topicTitle } from '../domain/Types';
+import { current, GoalVersion, Plan, Space, Task, Topic, activePlan, Activity, Note, newNote, newTopic,
+  topicTitle } from '../domain/Types';
 import { changesSince } from '../domain/PlanDiff';
 import { markLearned, restorePlan } from '../domain/Planner';
 import { searchChunks, cite, chunkOf } from '../domain/Library';
-import { available, coverage, Coverage } from '../domain/Bank';
+import { coverage, Coverage } from '../domain/Bank';
 import { summarize, Mastery, practiceProgress, remainingTask } from '../domain/Practice';
-import { dateKey, shortDay, stamp, copy, brief, plusDays, dayNumber, weekDay, WEEK, unique } from '../domain/Common';
+import { dateKey, shortDay, stamp, copy, brief, plusDays, weekDay } from '../domain/Common';
 import { ReviewText } from '../pages/ReviewText';
-import { Action, ItemRow, LineText, Field, Hint, Chip, Choice, SectionTitle, Metric, SwitchRow,
-  ink, dim, panel, pale, accent, warn, layer } from './Controls';
+import { Action, ItemRow, LineText, Hint, Choice, SectionTitle, Metric, ink, dim, panel, pale, accent,
+  warn } from './Controls';
 
 @Component
 export struct PlanViews {

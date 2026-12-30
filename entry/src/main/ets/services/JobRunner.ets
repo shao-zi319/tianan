@@ -4,9 +4,9 @@ import { runModel, ask } from './ModelRunner';
 import { Job, Batch, Space } from '../domain/Types';
 import { jobOf, acceptBatch, interruptJob, pendingRequests, summary } from '../domain/Jobs';
 import { PLAN_JOB } from '../domain/PlanningAI';
-import { copy, requireThat, UserError, messageOf } from '../domain/Common';
-import { ModelProfile, canSend } from '../domain/Model';
-import { ModelReply, RequestData, requestBody } from '../domain/Protocol';
+import { copy, UserError, messageOf } from '../domain/Common';
+import { ModelProfile, canSend, requireModelAccess } from '../domain/Model';
+import { RequestData, requestBody } from '../domain/Protocol';
 
 function change(ws: Workspace, id: string, work: (job: Job, s: Space) => void): void {
   if (!ws.commit((s: Space) => work(jobOf(s, id), s))) {
@@ -15,6 +15,7 @@ function change(ws: Workspace, id: string, work: (job: Job, s: Space) => void): 
 }
 
 export function validateRun(ws: Workspace, job: Job, p: ModelProfile): RequestData[] {
+  requireModelAccess(ws.models);
   const requests = pendingRequests(ws.space, job);
   canSend(p, requests.length);
   requests.forEach((request: RequestData) => { requestBody(p, request); });

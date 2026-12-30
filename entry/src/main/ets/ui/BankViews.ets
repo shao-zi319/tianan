@@ -1,13 +1,13 @@
 import { Workspace } from '../services/Workspace';
-import { current, Space, Edition, Paper, Topic, DIFFICULTY, TYPES, Session, ResponseItem, topicTitle } from '../domain/Types';
+import { current, Space, Edition, Paper, DIFFICULTY, TYPES, Session, ResponseItem, topicTitle } from '../domain/Types';
 import { available, assignTopics, currentQuestions, coverage, Coverage, exportPaper, paperOf } from '../domain/Bank';
 import { selection, candidates, score } from '../domain/Practice';
-import { brief, copy, dateKey, normalized, requireThat, stamp } from '../domain/Common';
+import { brief, normalized, requireThat } from '../domain/Common';
 import { questionName } from '../model/Validation';
 import { saveText } from '../services/Files';
 import { TopicPicker } from './BankImport';
-import { Action, Field, LineText, ItemRow, SectionTitle, Hint, Chip, Choice, Metric,
-  ink, dim, panel, pale, accent, warn, layer, edge } from './Controls';
+import { Action, Field, LineText, ItemRow, SectionTitle, Hint, Chip, Metric, ink, panel, pale, accent,
+  warn } from './Controls';
 
 @Component
 export struct BankViews {

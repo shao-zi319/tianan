@@ -1,13 +1,13 @@
 import { LengthMetrics } from '@kit.ArkUI';
 import { Workspace } from '../services/Workspace';
-import { current, Edition, MODES, DIFFICULTY, TYPES, topicTitle, activePlan, Task, Session } from '../domain/Types';
+import { current, Edition, MODES, DIFFICULTY, TYPES, topicTitle, Session } from '../domain/Types';
 import { candidates, selection, Selection, practiceProgress, remainingTask } from '../domain/Practice';
 import { daily } from '../domain/Planner';
 import { paperOf } from '../domain/Bank';
 import { questionName } from '../model/Validation';
 import { copy, brief } from '../domain/Common';
 import { TopicPicker } from './BankImport';
-import { Action, Field, LineText, ItemRow, SectionTitle, Hint, Chip, Choice, ink, dim, panel, accent } from './Controls';
+import { Action, Field, LineText, ItemRow, SectionTitle, Hint, Chip, Choice, ink } from './Controls';
 
 @Component
 export struct Compose {

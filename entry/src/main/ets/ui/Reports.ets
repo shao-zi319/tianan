@@ -1,13 +1,13 @@
 import { Workspace } from '../services/Workspace';
-import { current, Space, Edition, Session, ResponseItem, Note, REASONS, topicTitle } from '../domain/Types';
+import { Edition, Session, ResponseItem, Note, topicTitle } from '../domain/Types';
 import { summarize, Mastery, Evidence, evidence, selection, candidates, score, sessionOf, answered, answerText } from '../domain/Practice';
 import { Report, WeekRow, ResultRow, resultGroups, studyReport } from '../domain/Report';
-import { available, editionOf } from '../domain/Bank';
-import { shortDay, stamp, proportion, brief, plusDays, dateKey } from '../domain/Common';
+import { editionOf } from '../domain/Bank';
+import { stamp, proportion, brief } from '../domain/Common';
 import { questionName } from '../model/Validation';
 import { pointsLabel } from '../model/Feedback';
-import { Action, ItemRow, LineText, SectionTitle, Hint, Metric, Choice, ink, dim, accent, pale, panel, layer,
-  danger, warn, sand, rose } from './Controls';
+import { Action, ItemRow, LineText, SectionTitle, Hint, Metric, Choice, ink, dim, accent, panel, layer,
+  warn } from './Controls';
 
 @Component
 export struct Reports {

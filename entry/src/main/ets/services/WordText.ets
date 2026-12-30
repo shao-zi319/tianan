@@ -1,6 +1,6 @@
 import { util } from '@kit.ArkTS';
 import { zlib } from '@kit.BasicServicesKit';
-import { UserError } from '../domain/Common';
+import { UserError, operationError } from '../domain/Common';
 
 const INVALID_WORD: string = '无法读取 Word 正文，请使用未加密的 DOCX，或导出为 PDF。';
 
@@ -41,15 +41,17 @@ async function documentXml(data: ArrayBuffer): Promise<ArrayBuffer> {
 }
 
 async function inflateXml(input: ArrayBuffer, size: number): Promise<ArrayBuffer> {
-  const zip = zlib.createZipSync();
-  const output = new ArrayBuffer(size);
-  const stream: zlib.ZStream = {nextIn: input, availableIn: input.byteLength, nextOut: output, availableOut: size};
-  await zip.inflateInit2(stream, -15);
   try {
-    const status = await zip.inflate(stream, zlib.CompressFlushMode.FINISH);
-    if (status !== zlib.ReturnStatus.STREAM_END) throw new UserError(INVALID_WORD);
-    return output;
-  } finally { await zip.inflateEnd(stream); }
+    const zip = zlib.createZipSync();
+    const output = new ArrayBuffer(size);
+    const stream: zlib.ZStream = {nextIn: input, availableIn: input.byteLength, nextOut: output, availableOut: size};
+    await zip.inflateInit2(stream, -15);
+    try {
+      const status = await zip.inflate(stream, zlib.CompressFlushMode.FINISH);
+      if (status !== zlib.ReturnStatus.STREAM_END) throw new UserError(INVALID_WORD);
+      return output;
+    } finally { await zip.inflateEnd(stream); }
+  } catch (e) { throw operationError(e as Error, 'Word 正文解压失败，请检查原件或重新导出 DOCX。'); }
 }
 
 export async function wordText(data: ArrayBuffer): Promise<string> {

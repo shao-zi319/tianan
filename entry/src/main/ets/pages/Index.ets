@@ -15,7 +15,7 @@ import { BankViews } from '../ui/BankViews';
 import { Compose } from '../ui/Compose';
 import { PlanViews } from '../ui/PlanViews';
 import { GoalEditor } from '../ui/GoalEditor';
-import { dateKey } from '../domain/Common';
+import { dateKey, untilNextDay } from '../domain/Common';
 import { window } from '@kit.ArkUI';
 import { interfaceTheme } from '../model/Theme';
 import { Workspace, TABS } from '../services/Workspace';
@@ -29,6 +29,7 @@ struct Index {
   @State private widthVp: number = 0;
   @State private heightVp: number = 0;
   @StorageProp('tiananDark') @Watch('bars') systemDark: boolean = false;
+  private dayTimer: number = -1;
   private scroller: Scroller = new Scroller();
   private icons: Resource[] = [$r('app.media.ic_home'), $r('app.media.ic_layers'),
     $r('app.media.ic_book'), $r('app.media.ic_user')];
@@ -47,9 +48,24 @@ struct Index {
   }
 
   onBackPress(): boolean { return this.ws.ready && this.ws.back(); }
-  onPageHide(): void { this.ws.flush(); this.ws.stopExamTimer(); }
-  onPageShow(): void { this.ws.today = dateKey(); this.ws.scheduleExams(); this.ws.resume(); this.bars(); }
-  aboutToDisappear(): void { this.ws.flush(); this.ws.stopExamTimer(); }
+  onPageHide(): void { this.suspend(); }
+  onPageShow(): void { this.updateDate(); this.ws.scheduleExams(); this.ws.resume(); this.bars(); }
+  aboutToDisappear(): void { this.suspend(); }
+
+  private suspend(): void {
+    if (this.dayTimer >= 0) clearTimeout(this.dayTimer);
+    this.dayTimer = -1;
+    this.ws.flush();
+    this.ws.stopExamTimer();
+  }
+
+  private updateDate(): void {
+    if (this.dayTimer >= 0) clearTimeout(this.dayTimer);
+    const now = Date.now();
+    const day = dateKey(now);
+    if (this.ws.today !== day) this.ws.today = day;
+    this.dayTimer = setTimeout(() => this.updateDate(), untilNextDay(now) + 100);
+  }
 
   private wide(): boolean { return this.widthVp >= 800 && this.heightVp >= 420; }
   private dark(): boolean { return this.ws.prefs.theme === '深色' || this.ws.prefs.theme === '跟随系统' && this.systemDark; }
@@ -68,9 +84,11 @@ struct Index {
   Brand() {
     Row({space: 9}) {
       Image($r('app.media.entry_icon')).width(34).height(34).borderRadius(10).draggable(false)
-      Text('题岸').fontSize(22).fontWeight(FontWeight.Bold).fontColor(ink(this.dark()))
-      Text('Offline').fontSize(13).fontWeight(FontWeight.Medium).fontColor(accent(this.dark()))
-        .padding({left: 7, right: 7, top: 3, bottom: 3}).backgroundColor(pale(this.dark())).borderRadius(7)
+      Text('题岸').fontSize(22).maxFontScale(1.2).fontWeight(FontWeight.Bold).fontColor(ink(this.dark()))
+      if (this.widthVp >= 360) {
+        Text('Offline').fontSize(13).maxFontScale(1.15).fontWeight(FontWeight.Medium).fontColor(accent(this.dark()))
+          .padding({left: 7, right: 7, top: 3, bottom: 3}).backgroundColor(pale(this.dark())).borderRadius(7)
+      }
     }
   }
 
@@ -142,7 +160,7 @@ struct Index {
   @Builder
   Content() {
     if (this.ws.router.page === '学习') {
-      StudyHome({ws: this.ws, dark: this.dark(), wide: this.wide()})
+      StudyHome({ws: this.ws, dark: this.dark(), wide: this.wide(), across: this.widthVp >= 600})
     } else if (this.ws.router.page === '新建目标' || this.ws.router.page === '调整目标') {
       GoalEditor({ws: this.ws, dark: this.dark()})
     } else if (this.ws.router.page === '目标详情' || this.ws.router.page === '计划版本' || this.ws.router.page === '学习计划' || this.ws.router.page === '知识结构' || this.ws.router.page === '知识点详情' || this.ws.router.page === '学习任务') {

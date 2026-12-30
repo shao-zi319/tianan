@@ -1,6 +1,6 @@
-import { current, Space, Batch, Job, Paper, Edition, TYPES, Topic } from './Types';
+import { Space, Batch, Job, Edition, TYPES } from './Types';
 import { newBatch, newJob, acceptPlanDraft, planPrompt, questionPrompt, readObject, safeText, PLAN_JOB, BANK_JOB } from './PlanningAI';
-import { normalized, requireThat, UserError, uid, unique } from './Common';
+import { normalized, requireThat, UserError, uid } from './Common';
 import { Question } from '../model/Quiz';
 import { questionIssue } from '../model/Validation';
 import { info, paperOf, newPaper, saveQuestion, decodePaper, currentQuestions } from './Bank';

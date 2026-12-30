@@ -20,6 +20,7 @@ export interface ModelProfile {
 }
 
 export interface ModelBook {
+  paused: boolean;
   profiles: ModelProfile[];
   selected: string;
   planning: string;
@@ -29,12 +30,16 @@ export interface ModelBook {
 }
 
 export function modelBook(): ModelBook {
-  return { profiles: [], selected: '', planning: '', teaching: '', writing: '', recent: [] };
+  return { paused: false, profiles: [], selected: '', planning: '', teaching: '', writing: '', recent: [] };
 }
 
 export function profile(): ModelProfile {
   return { id: uid('model'), label: '', endpoint: '', model: '', credential: '', local: false, stream: true,
     timeout: 90, context: 16384, limit: 4096, daily: 20, date: '', used: 0, retryAt: 0 };
+}
+
+export function requireModelAccess(book: ModelBook): void {
+  requireThat(!book.paused, '已暂停所有模型请求。可在「我的 → 模型设置」恢复。');
 }
 
 export function provider(book: ModelBook, kind: string = '', specific: string = ''): ModelProfile | undefined {
@@ -139,6 +144,7 @@ export function canSend(p: ModelProfile, count: number = 1, now: number = Date.n
 }
 
 export function beginCall(book: ModelBook, id: string, kind: string, now: number = Date.now()): Usage {
+  requireModelAccess(book);
   const p = provider(book, '', id);
   if (!p || !id) throw new UserError('请先选择已保存的模型。');
   canSend(p, 1, now);

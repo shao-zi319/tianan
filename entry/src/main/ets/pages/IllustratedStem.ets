@@ -11,6 +11,11 @@ export struct StemPicture {
   @State zoomFactor: number = 1;
   @State startZoom: number = 1;
 
+  private axes(): ScrollDirection {
+    if (deviceInfo.sdkApiVersion >= 20) return ScrollDirection.FREE;
+    return ScrollDirection.Free;
+  }
+
   @Builder
   Viewer() {
     Stack({alignContent: Alignment.TopEnd}) {
@@ -20,7 +25,7 @@ export struct StemPicture {
           .gesture(PinchGesture().onActionStart(() => { this.startZoom = this.zoomFactor; })
             .onActionUpdate((event: GestureEvent) => { this.zoomFactor = Math.max(1, Math.min(5, this.startZoom * event.scale)); }))
           .onClick(() => { this.zoomFactor = this.zoomFactor === 1 ? 2 : 1; })
-      }.scrollable(deviceInfo.sdkApiVersion >= 20 ? ScrollDirection.FREE : ScrollDirection.Free).width('100%').height('100%')
+      }.scrollable(this.axes()).width('100%').height('100%')
       Button('关闭').margin(18).backgroundColor('#007666').onClick(() => { this.expanded = false; })
     }.width('100%').height('100%').backgroundColor('#111516')
   }

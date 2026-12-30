@@ -4,10 +4,10 @@ import { current, Space, newSpace, newGoal, newTopic, Topic } from '../domain/Ty
 import { importPaper, checkImport, decodePaper, info, ImportCheck } from '../domain/Bank';
 import { Question } from '../model/Quiz';
 import { questionName } from '../model/Validation';
-import { messageOf, brief } from '../domain/Common';
+import { messageOf } from '../domain/Common';
 import { context, selectFiles, loadBytes, MIB, decode } from '../services/Files';
 import { ReviewText } from '../pages/ReviewText';
-import { Action, Field, LineText, ItemRow, SectionTitle, Hint, Chip, Metric, ink, dim, panel, accent } from './Controls';
+import { Action, Field, LineText, ItemRow, SectionTitle, Hint, Chip, Metric, panel, accent } from './Controls';
 
 @Component
 export struct TopicPicker {

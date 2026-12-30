@@ -10,6 +10,11 @@ export function requireThat(condition: boolean, message: string): void {
   if (!condition) throw new UserError(message);
 }
 
+// Keep actionable domain errors. Never surface SDK messages containing local paths or request bodies.
+export function operationError(cause: Error, fallback: string): UserError {
+  return cause instanceof UserError ? cause : new UserError(fallback);
+}
+
 export function messageOf(e: Error): string {
   return e instanceof UserError ? e.message : '操作未完成，请检查文件格式和设备存储空间。';
 }
@@ -60,6 +65,13 @@ export function dateKey(time: number = Date.now()): string {
 export function stamp(time: number): string {
   const d = new Date(time);
   return dateKey(time) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
+// Use the next local midnight, since consecutive local days need not be exactly 24 hours apart.
+export function untilNextDay(time: number = Date.now()): number {
+  const next = new Date(time);
+  next.setHours(24, 0, 0, 0);
+  return Math.max(1, next.getTime() - time);
 }
 
 // Convert a local calendar date into an integer day. DST and timezone offsets never enter the difference.

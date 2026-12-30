@@ -1,8 +1,8 @@
 import { Workspace } from './Workspace';
 import { ModelProvider } from './ModelProvider';
 import { readKey, addKey, dropKey } from './Vault';
-import { ModelProfile, ModelBook, beginCall, finishCall, validatedProfile, provider, canSend,
-  registerProfile, forgetProfile, checkToken } from '../domain/Model';
+import { ModelProfile, beginCall, finishCall, validatedProfile, provider, canSend, registerProfile,
+  forgetProfile, checkToken, requireModelAccess } from '../domain/Model';
 import { RequestData, ModelReply, requestBody } from '../domain/Protocol';
 import { requireThat, copy, UserError, messageOf } from '../domain/Common';
 import { Space, Usage } from '../domain/Types';
@@ -35,6 +35,7 @@ export async function deleteConnection(ws: Workspace, id: string): Promise<void>
 export async function runModel(ws: Workspace, label: string, pause: boolean,
   action: (client: ModelProvider) => Promise<void>): Promise<void> {
   await ws.run(label, async () => {
+    requireModelAccess(ws.models);
     const client = new ModelProvider();
     ws.canCancel = true;
     ws.canPause = pause;
@@ -65,6 +66,7 @@ function record(ws: Workspace, use: Usage): void {
 
 // Reserve a request before sending. Uncertain outcomes count against the daily limit even after a force-stop.
 export async function ask(ws: Workspace, client: ModelProvider, id: string, kind: string, data: RequestData): Promise<ModelReply> {
+  requireModelAccess(ws.models);
   const actual = provider(ws.models, kind, id);
   if (!actual || actual.id !== id) throw new UserError('请先选择已保存的模型。');
   const p = validatedProfile(actual);

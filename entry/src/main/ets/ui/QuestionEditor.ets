@@ -1,7 +1,7 @@
 import { Workspace } from '../services/Workspace';
-import { current, Space, Edition, Paper, newGoal, newSpace, newTopic, Topic, TYPES, DIFFICULTY } from '../domain/Types';
+import { current, Space, Edition, newGoal, newSpace, newTopic, TYPES, DIFFICULTY } from '../domain/Types';
 import { newPaper, saveQuestion, editionOf, paperOf, info, questionMeta, removeQuestion } from '../domain/Bank';
-import { copy, messageOf, requireThat, brief } from '../domain/Common';
+import { copy, messageOf, requireThat } from '../domain/Common';
 import { Question, StemImage, objective } from '../model/Quiz';
 import { questionIssue, blankQuestion, questionName } from '../model/Validation';
 import { selectImage } from '../services/Files';
@@ -10,7 +10,7 @@ import { ReviewText } from '../pages/ReviewText';
 import { SourceChoice } from './AIControls';
 import { TopicPicker } from './BankImport';
 import { cite } from '../domain/Library';
-import { Action, Field, LineText, ItemRow, SectionTitle, Hint, Chip, Choice, SwitchRow, ink, dim, panel, accent, pale } from './Controls';
+import { Action, Field, LineText, SectionTitle, Hint, Chip, Choice, SwitchRow, ink, dim, panel, accent } from './Controls';
 
 @Component
 export struct QuestionEditor {

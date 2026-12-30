@@ -8,8 +8,8 @@ import { optionState, fillParts, fillState } from '../model/Feedback';
 import { questionName } from '../model/Validation';
 import { IllustratedStem } from '../pages/IllustratedStem';
 import { ReviewText } from '../pages/ReviewText';
-import { Action, Chip, Choice, SectionTitle, Hint, LineText, Icon, ink, dim, accent, pale, canvas,
-  edge, layer, panel, danger, rose, warn, sand } from './Controls';
+import { Action, Choice, LineText, Icon, ink, dim, accent, pale, canvas, edge, layer, panel, danger,
+  rose, warn, sand } from './Controls';
 
 @Component
 export struct StudyQuestion {

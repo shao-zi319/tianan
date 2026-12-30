@@ -1,6 +1,6 @@
 import { Workspace } from '../services/Workspace';
 import { Space, newNote, Note, current, topicTitle, Chunk, Edition } from '../domain/Types';
-import { brief, dateKey, copy, stamp } from '../domain/Common';
+import { brief, dateKey, copy } from '../domain/Common';
 import { cite, chunkOf, recordCard, saveNote, searchChunks } from '../domain/Library';
 import { editionOf } from '../domain/Bank';
 import { nextCard } from '../domain/Practice';

@@ -3,7 +3,7 @@ import { Workspace } from '../services/Workspace';
 import { changesSince } from '../domain/PlanDiff';
 import { activePlan, newGoal, newTopic, newSpace, Goal, Topic, Plan, GoalVersion, current, Space, GOAL_TYPES, Task, DayOverride, Chunk } from '../domain/Types';
 import { activate, describeChange, draftPlan, version, dayOverride, validateGoal, orderTopics } from '../domain/Planner';
-import { WEEK, dateKey, stamp, shortDay, uid, copy, plusDays, requireThat, normalized, brief } from '../domain/Common';
+import { WEEK, dateKey, shortDay, copy, brief } from '../domain/Common';
 import { searchChunks, cite } from '../domain/Library';
 import { Action, ItemRow, LineText, Field, Hint, Chip, Choice, SectionTitle, Metric, SwitchRow,
   ink, dim, panel, pale, accent, warn } from './Controls';

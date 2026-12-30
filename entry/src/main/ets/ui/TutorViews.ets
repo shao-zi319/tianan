@@ -1,8 +1,8 @@
 import { Workspace } from '../services/Workspace';
-import { Space, ChatTurn, Edition, current, topicTitle, newNote, Chunk } from '../domain/Types';
+import { Space, ChatTurn, Edition, current, topicTitle, newNote } from '../domain/Types';
 import { appendReply, attachAdvice, chatLog, ContextInput, TUTOR_MODES, tutorRequest, exportChat,
   sessionsMatching } from '../domain/Tutor';
-import { ModelProfile, provider } from '../domain/Model';
+import { ModelProfile, provider, requireModelAccess } from '../domain/Model';
 import { RequestData, requestBody } from '../domain/Protocol';
 import { editionOf } from '../domain/Bank';
 import { cite, chunkOf } from '../domain/Library';
@@ -10,11 +10,11 @@ import { requestSummary } from './ModelSettings';
 import { runModel, ask } from '../services/ModelRunner';
 import { ModelProvider } from '../services/ModelProvider';
 import { saveText } from '../services/Files';
-import { dateKey, stamp, brief, uid } from '../domain/Common';
+import { dateKey, stamp, brief } from '../domain/Common';
 import { ReviewText } from '../pages/ReviewText';
 import { ModelChoice, SourceChoice, PreviewData } from './AIControls';
 import { TopicPicker } from './BankImport';
-import { Action, Field, Hint, Choice, SectionTitle, SwitchRow, ItemRow, LineText, ink, panel, accent, pale } from './Controls';
+import { Action, Field, Hint, Choice, SectionTitle, SwitchRow, ItemRow, LineText, ink, panel, accent } from './Controls';
 
 @Component
 export struct TutorViews {
@@ -35,7 +35,6 @@ export struct TutorViews {
   @State selected: ModelProfile | undefined = undefined;
   @State limit: number = 16;
   @State expanded: boolean = false;
-  @State resultError: string = '';
   private fixedMode: boolean = false;
   private input: ContextInput | undefined = undefined;
 
@@ -81,7 +80,7 @@ export struct TutorViews {
 
   private preview(): void {
     try {
-      this.resultError = '';
+      requireModelAccess(this.ws.models);
       const p = provider(this.ws.models, 'AI 导师');
       if (!p) { this.ws.toast('请先在模型设置中选择连接。'); return; }
       const input: ContextInput = { thread: this.ws.router.id, topic: this.topic, citation: this.citation,

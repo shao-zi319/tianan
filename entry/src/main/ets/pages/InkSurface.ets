@@ -296,7 +296,9 @@ export struct InkSurface {
     if (finger && (this.pressing || this.pad.waitingForPressure)) return;
     // BaseEvent is normally normalized. Some styluses only populate the raw contact field.
     let raw = 0;
-    if (deviceInfo.sdkApiVersion >= 15 && !finger && p) raw = p.pressure ?? 0;
+    if (deviceInfo.sdkApiVersion >= 15) {
+      if (!finger && p) raw = p.pressure ?? 0;
+    }
     const pressure = event.pressure > 0 ? event.pressure : raw;
     const force = Math.min(1, pressure > 2 ? pressure / 65535 : pressure);
     if (!finger && force > 0) this.forceValue = force;
